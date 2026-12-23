@@ -107,6 +107,30 @@ Version, current time and time zone, whether Instagram and the public folder ans
 { "time": "18:00", "reelOffsetDays": 1 }
 ```
 
+### `PUT /api/config`
+
+The connection settings and the login, as on the Settings page. Send only what changes; an empty
+text removes a setting.
+
+```json
+{ "instagramToken": "…", "instagramUserId": "17841400000000000",
+  "publicBaseUrl": "https://media.example.com/instagram", "timeZone": "Europe/Budapest",
+  "apiToken": "a-long-random-token" }
+```
+
+Changing the login needs the current password:
+
+```json
+{ "webUsername": "me", "newPassword": "at least 8 characters", "currentPassword": "…" }
+```
+
+The answer sets a new session cookie, because a changed login ends all other sessions. Secrets are
+never returned by any call; `GET /api/status` only says whether they are set (`setup`, `config`).
+
+### `GET /api/signin`
+
+`{"defaultLogin": true}` while the default login (`admin` / `admin`) is still in force. No login needed.
+
 ### `GET /healthz`
 
 `{"ok":true}` without a login, for Docker's health check.

@@ -7,6 +7,23 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Changed
+
+- **The service starts without any setting.** A new installation runs with the login `admin` /
+  `admin`, shows what is still missing, and everything is set on the page under *Settings*: the
+  Instagram token and account id, the public address, the time zone, the API token, and the user
+  name and password. Changes take effect at once and are saved to `/data/config.json`.
+- A wrong setting no longer stops the start: it is ignored and reported on the page and in the log.
+
+### Security
+
+- **The password is stored only as a salted scrypt hash** (`webPasswordHash`). A password typed
+  into `config.json` by hand is replaced by its hash at the next start.
+- Changing the login needs the current password and signs out every other browser.
+- Saved tokens are never sent back to the page.
+
 ## [0.1.1] - 2026-12-23
 
 ### Changed

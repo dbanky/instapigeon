@@ -1,10 +1,9 @@
 # instapigeon — example Compose file (also works as a Synology Container Manager project).
 #
-#   1. Put config.json in the data folder (start from examples/config.example.json). Keep that file
-#      private: it holds the key to your Instagram account. Without one, the first start creates it.
-#   2. Mount, as /instagram, a folder that your web server already shows to the internet; its
-#      address is "publicBaseUrl" in config.json.
-#   3. docker compose up -d   — then open http://<host>:8787 and sign in.
+#   1. Mount, as /instagram, a folder that your web server already shows to the internet.
+#   2. docker compose up -d   — then open http://<host>:8787 and sign in with admin / admin.
+#   3. The page tells you what to set: your own password, the Instagram account, the address of the
+#      public folder. Everything is saved in ./data/config.json.
 services:
   instapigeon:
     image: dbanky/instapigeon:latest   # or ghcr.io/dbanky/instapigeon:latest

@@ -1,8 +1,9 @@
 {
   // User name for the web page.
+  // Example: "webUsername": "admin"
   "webUsername": "admin",
 
-  // Password for the web page, at least 8 characters.
+  // To set a new password by hand, type it here and restart: the service replaces it by its hash and empties this line. Normally you change it on the page.
   // Example: "webPassword": "correct-horse-battery"
   "webPassword": "",
 
@@ -20,9 +21,9 @@
 
   // Internet address of the folder mounted at /instagram.
   // Example: "publicBaseUrl": "https://media.example.com/instagram"
-  "publicBaseUrl": "https://media.example.com/instagram",
+  "publicBaseUrl": "",
 
-  // Time zone of the calendar.
+  // Time zone of the calendar. Empty: the container's own.
   // Example: "timeZone": "Europe/Budapest"
-  "timeZone": "Europe/London"
+  "timeZone": ""
 }

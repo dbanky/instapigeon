@@ -77,6 +77,7 @@ async function refresh({ fresh = false } = {}) {
   status = statusData;
   if (!shown) shown = { year: Number(status.now.slice(0, 4)), month: Number(status.now.slice(5, 7)) - 1 };
   renderHeader();
+  renderSetup();
   renderCalendar();
   renderAttention();
   renderHistory();
@@ -101,10 +102,10 @@ function renderHeader() {
     const quota = account.quota ? ` · ${account.quota.used} of ${account.quota.limit ?? '?'} posts used in 24 h` : '';
     setPill($('accountPill'), 'ok', `@${account.username}`, `Connected to Instagram${quota}`);
   } else {
-    setPill($('accountPill'), 'bad', 'Instagram not connected', account?.detail);
+    setPill($('accountPill'), status.setup.instagram ? 'bad' : 'unsure', status.setup.instagram ? 'Instagram not connected' : 'Instagram not set up', account?.detail);
   }
-  const kind = publicFolder.ok === true ? 'ok' : publicFolder.ok === false ? 'bad' : 'unsure';
-  setPill($('folderPill'), kind, publicFolder.ok === false ? 'Public folder problem' : 'Public folder', publicFolder.detail);
+  const kind = publicFolder.ok === true ? 'ok' : publicFolder.ok === false && status.setup.publicFolder ? 'bad' : 'unsure';
+  setPill($('folderPill'), kind, !status.setup.publicFolder ? 'Public folder not set up' : publicFolder.ok === false ? 'Public folder problem' : 'Public folder', publicFolder.detail);
 }
 
 // --- calendar --------------------------------------------------------------------------------
@@ -329,32 +330,100 @@ $('newForm').addEventListener('submit', async (event) => {
 
 // --- settings --------------------------------------------------------------------------------
 
+// The fields that go to /api/config. Secrets are never sent to the page, so their fields start
+// empty; an empty secret field means "keep it".
+const CONFIG_FIELDS = { instagramToken: 'cfgInstagramToken', instagramUserId: 'cfgInstagramUserId', publicBaseUrl: 'cfgPublicBaseUrl', timeZone: 'cfgTimeZone', webUsername: 'cfgWebUsername', apiToken: 'cfgApiToken' };
+const SECRET_FIELDS = new Set(['instagramToken', 'apiToken']);
+
 function fillSettings() {
+  const { config, setup } = status;
   $('settingsTime').value = status.settings.time;
   $('settingsOffset').value = status.settings.reelOffsetDays;
+  for (const [key, id] of Object.entries(CONFIG_FIELDS)) {
+    $(id).value = SECRET_FIELDS.has(key) ? '' : config[key];
+    $(id).disabled = config.locked.includes(key);
+    $(id).title = $(id).disabled ? 'Given by an environment variable of the container' : '';
+  }
+  $('cfgInstagramToken').type = 'password';
+  $('cfgApiToken').type = 'password';
+  $('cfgInstagramToken').placeholder = config.instagramToken ? 'saved — leave empty to keep it' : 'paste the token here';
+  $('cfgInstagramTokenHint').textContent = config.instagramToken ? 'A token is saved. It is never shown again; paste a new one to replace it.' : 'From your app at developers.facebook.com, with the permission instagram_content_publish.';
+  $('cfgApiToken').placeholder = status.apiToken ? 'saved — leave empty to keep it' : 'not set';
+  $('cfgApiTokenHint').textContent = status.apiToken ? 'A token is saved. Scripts send it as "Authorization: Bearer …".' : 'Optional. Without it, scripts use the user name and password.';
+  $('cfgApiTokenNew').disabled = config.locked.includes('apiToken');
+  $('cfgTimeZoneHint').textContent = `In force: ${status.timeZone}. It is now ${status.now.replace('T', ' ')} there.`;
+  const lockedLogin = config.locked.includes('webPassword') || config.locked.includes('webPasswordHash');
+  $('cfgNewPassword').value = '';
+  $('cfgNewPassword').disabled = lockedLogin;
+  $('cfgNewPassword').placeholder = setup.defaultLogin ? 'choose your own, 8 characters or more' : 'leave empty to keep';
+  $('cfgCurrentPassword').value = '';
+  showCurrentPassword();
+  $('settingsProblems').replaceChildren(...config.problems.map((text) => el('li', {}, text)));
+  $('settingsProblems').hidden = !config.problems.length;
   const line = (text) => el('p', {}, text);
   $('settingsInfo').replaceChildren(
-    line(`Times are in the service's time zone: ${status.timeZone}. It is now ${status.now.replace('T', ' ')} there.`),
-    line(`Public address: ${status.publicFolder.baseUrl} — ${status.publicFolder.detail}`),
     line(status.account?.ok ? `Instagram: connected as @${status.account.username}.` : `Instagram: ${status.account?.detail ?? 'not connected'}`),
+    line(`Public folder: ${status.publicFolder.detail}`),
     line(`A part that is more than ${status.lateLimitHours} hours late is not posted, but marked as missed.`),
-    line(`API token for uploads: ${status.apiToken ? 'set' : 'not set (scripts can use the web login as HTTP Basic)'}.`),
     line(`Version ${status.version}`));
 }
 
-$('settingsButton').addEventListener('click', () => { fillSettings(); setMessage('settingsMessage', ''); $('settingsDialog').showModal(); });
+// The current password is asked for only when the login is being changed.
+function showCurrentPassword() {
+  const changing = $('cfgNewPassword').value !== '' || $('cfgWebUsername').value.trim() !== status.config.webUsername;
+  $('cfgCurrentPasswordRow').hidden = !changing;
+  $('cfgCurrentPassword').required = changing;
+}
+$('cfgNewPassword').addEventListener('input', showCurrentPassword);
+$('cfgWebUsername').addEventListener('input', showCurrentPassword);
+
+$('cfgApiTokenNew').addEventListener('click', () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  $('cfgApiToken').value = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  $('cfgApiToken').type = 'text';   // shown once, to copy it into the script
+  $('cfgApiToken').select();
+  setMessage('settingsMessage', 'Copy the new token now, then save. It is not shown again.');
+});
+
+function openSettings() { fillSettings(); setMessage('settingsMessage', ''); if (!$('settingsDialog').open) $('settingsDialog').showModal(); }
+$('settingsButton').addEventListener('click', openSettings);
+$('setupOpen').addEventListener('click', openSettings);
 $('settingsCheck').addEventListener('click', async () => {
   setMessage('settingsMessage', 'Checking…');
   try { await refresh({ fresh: true }); fillSettings(); setMessage('settingsMessage', 'Checked.'); } catch (error) { setMessage('settingsMessage', error.message, true); }
 });
 $('settingsForm').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const changes = {};
+  for (const [key, id] of Object.entries(CONFIG_FIELDS)) {
+    if ($(id).disabled) continue;
+    const value = $(id).value.trim();
+    if (SECRET_FIELDS.has(key) ? value !== '' : value !== status.config[key]) changes[key] = value;
+  }
+  if ($('cfgNewPassword').value) changes.newPassword = $('cfgNewPassword').value;
+  if (changes.newPassword !== undefined || changes.webUsername !== undefined) changes.currentPassword = $('cfgCurrentPassword').value;
+  $('settingsSave').disabled = true;
   try {
-    await api('PUT', '/api/settings', { time: $('settingsTime').value, reelOffsetDays: Number($('settingsOffset').value) });
+    const time = $('settingsTime').value, reelOffsetDays = Number($('settingsOffset').value);
+    if (time !== status.settings.time || reelOffsetDays !== status.settings.reelOffsetDays) await api('PUT', '/api/settings', { time, reelOffsetDays });
+    if (Object.keys(changes).length) await api('PUT', '/api/config', changes);
+    setMessage('settingsMessage', 'Saved. Checking the connections…');
+    await refresh({ fresh: true });
     $('settingsDialog').close();
-    await refresh();
-  } catch (error) { setMessage('settingsMessage', error.message, true); }
+  } catch (error) { setMessage('settingsMessage', error.message, true); } finally { $('settingsSave').disabled = false; }
 });
+
+// What is still to do before the service can post, and before it is safe.
+function renderSetup() {
+  const { setup, config } = status;
+  const todo = [];
+  if (setup.defaultLogin) todo.push('Choose your own password. The default login (admin / admin) is still in force.');
+  if (!setup.instagram) todo.push('Connect the Instagram account: its access token and account id.');
+  if (!setup.publicFolder) todo.push('Enter the internet address of the public folder.');
+  for (const problem of config.problems) todo.push(problem);
+  $('setupList').replaceChildren(...todo.map((text) => el('li', {}, text)));
+  $('setup').hidden = !todo.length;
+}
 
 // --- wiring ----------------------------------------------------------------------------------
 

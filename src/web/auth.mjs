@@ -1,12 +1,17 @@
 // Who may use the service.
 //
-//   the web page   signs in with WEB_USERNAME / WEB_PASSWORD and gets a session cookie
-//   scripts        send "Authorization: Bearer <API_TOKEN>", or the web login as HTTP Basic
+//   the web page   signs in with the user name and password and gets a session cookie
+//   scripts        send "Authorization: Bearer <apiToken>", or the web login as HTTP Basic
+//
+// The password itself is not known here, only its salted scrypt hash (see ../password.mjs). A new
+// installation has no hash yet and accepts the default login until a password is set on the page.
 //
 // Sessions are signed, not stored: the key comes from the login itself, so they survive restarts,
 // and changing the password signs everybody out.
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { DEFAULT_LOGIN } from '../config.mjs';
+import { verifyPassword } from '../password.mjs';
 
 export const COOKIE = 'instapigeon_session';
 const MAX_AGE_S = 30 * 24 * 3600;
@@ -23,13 +28,27 @@ export function cookies(req) {
   return out;
 }
 
-export function createAuth({ username, password, apiToken }, { now = Date.now } = {}) {
-  const key = digest(`instapigeon session\0${username}\0${password}`);
+export function createAuth({ username, passwordHash, apiToken }, { now = Date.now } = {}) {
+  const key = digest(`instapigeon session\0${username}\0${passwordHash ?? 'default login'}`);
   const sign = (expires) => createHmac('sha256', key).update(String(expires)).digest('base64url');
+
+  // scrypt is slow on purpose. A script that sends the login with every request (HTTP Basic) would
+  // pay that each time, so the last password that was right is remembered, keyed to this process.
+  const memoKey = randomBytes(32);
+  const memoOf = (pass) => createHmac('sha256', memoKey).update(String(pass)).digest();
+  let lastRight = null;
+  const rightPassword = (pass) => {
+    if (!passwordHash) return same(pass, DEFAULT_LOGIN.password);
+    const memo = memoOf(pass);
+    if (lastRight && timingSafeEqual(memo, lastRight)) return true;
+    if (!verifyPassword(pass, passwordHash)) return false;
+    lastRight = memo;
+    return true;
+  };
 
   const matches = (user, pass) => {
     const u = same(user ?? '', username);
-    const p = same(pass ?? '', password);   // both compared, whatever the first says
+    const p = rightPassword(String(pass ?? ''));   // both compared, whatever the first says
     return u && p;
   };
 

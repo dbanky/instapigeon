@@ -161,3 +161,13 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.55); }
 }
 @media (min-width: 761px) { .day-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; } .day-head { display: flex; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* settings dialog and first-run notice */
+.dialog-body h3 { margin: 8px 0 -4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding-top: 12px; border-top: 1px solid var(--line); }
+.dialog-body h3:first-of-type { border-top: 0; padding-top: 0; }
+label .row { display: flex; gap: 8px; align-items: center; }
+label .row input { flex: 1; min-width: 0; }
+label .muted { font-weight: 400; }
+input:disabled { opacity: 0.6; cursor: not-allowed; }
+.notice.setup { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+ul.error-text { margin: 0; padding-left: 18px; }

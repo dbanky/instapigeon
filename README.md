@@ -12,6 +12,7 @@ public internet address. This service fills both gaps and runs as **one small Do
 
 - A **calendar** shows what goes out when: carousel, Reel and Story, each with its own time.
 - Each of the three can be **moved, switched off, or posted right now**.
+- **No configuration files to write**: it starts as it is, and everything is set on the page.
 - An **authenticated API** takes the pictures, the video and the caption from your own scripts.
 - At the set time the service copies the files into **your public web folder** under a random name,
   lets Instagram fetch them, publishes, and **removes them again**.
@@ -63,28 +64,9 @@ sub-folders there (`instapigeon-…`); it touches nothing else.
 
 ### 3. Run the container
 
-Make a folder for the service, e.g. `/volume1/docker/instapigeon`, with a folder `data` in it. Put
-your settings in `data/config.json`:
-
-```json
-{
-  "webUsername": "admin",
-  "webPassword": "choose-a-password",
-  "apiToken": "a-long-random-token-for-scripts",
-  "instagramToken": "your-access-token",
-  "instagramUserId": "your-numeric-account-id",
-  "publicBaseUrl": "https://media.example.com/instagram",
-  "timeZone": "Europe/London"
-}
-```
-
-Keep every value in quotes, the account id too. If the file is missing, the first start creates one with
-empty placeholders, each with an example in a comment above it. If a required setting is missing
-from your file, the start adds its placeholder and example at the end and leaves the rest of the file
-as it is. Lines starting with `//` are comments.
-
-Then start the container, mounting the two folders as `/data` and `/instagram`. With Compose (in
-Synology Container Manager: *Project → Create*), use
+Make a folder for the service, e.g. `/volume1/docker/instapigeon`, with a folder `data` in it, and
+start the container with two folders mounted: the data folder as `/data`, and the public folder as
+`/instagram`. With Compose (in Synology Container Manager: *Project → Create*), use
 [`examples/docker-compose.yml`](examples/docker-compose.yml). Or with one command:
 
 ```sh
@@ -95,18 +77,29 @@ docker run -d --name instapigeon --restart unless-stopped \
   dbanky/instapigeon:latest
 ```
 
-### 4. Open the page
+It needs no settings to start.
 
-Go to `http://<nas>:8787` and sign in (user `admin`, your `webPassword`). The two pills at the top
-tell you whether Instagram accepted the token and whether the public folder can be reached. Both
-green: add your first post.
+### 4. Open the page and finish the setup
+
+Go to `http://<nas>:8787` and sign in with **admin** / **admin**. The page lists what is still
+missing; *Open settings* takes you there:
+
+- **your own password** (and user name, if you like) — do this first
+- the **access token** and **account id** of the Instagram account
+- the **internet address** of the public folder
+- your **time zone**
+
+![The first start](docs/setup.png)
+
+Saving works at once, without a restart. The two pills at the top turn green when Instagram accepts
+the token and the public folder can be reached. Then add your first post.
 
 ## Updating
 
 Pull the new image and recreate the container. Settings, plan and history live in `/data` and are kept.
 
-**From 0.1.0 to 0.1.1:** mount the public folder as `/instagram` instead of `/public`, and move the
-settings to `data/config.json`. Environment variables still work.
+**From 0.1.0:** mount the public folder as `/instagram` instead of `/public`. Environment variables
+still work; everything else is now set on the page.
 
 ## Using it
 
@@ -136,26 +129,33 @@ is switched off.
 
 ## Settings
 
-Settings are read from `/data/config.json` when the service starts; restart the container after a
-change. Secrets are never logged and never shown on the page.
+Everything is set on the page, under *Settings*, and takes effect at once. The settings are kept in
+`/data/config.json`, which the service creates at the first start, with a comment and an example
+above every line. You can also edit that file by hand and restart the container; lines starting with
+`//` are comments. A setting that is wrong never stops the service: it is ignored, and the page and
+the log say which one.
 
-| In `config.json` | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `webPassword` | yes | | Password for the web page, at least 8 characters. |
-| `webUsername` | | `admin` | User name for the web page. |
-| `apiToken` | | | Token for scripts (`Authorization: Bearer …`), at least 16 characters. Without it, scripts use the web login as HTTP Basic. |
-| `instagramToken` | yes | | Access token of the Instagram account. |
-| `instagramUserId` | yes | | Numeric id of the Instagram account, in quotes. |
-| `publicBaseUrl` | yes | | Internet address of the folder mounted at `/instagram`. |
-| `timeZone` | | `UTC` | Time zone of the calendar, e.g. `Europe/Budapest`. |
-| `lateLimitHours` | | `12` | How late a part may still be posted. |
-| `maxUploadMb` | | `1024` | Largest file that can be uploaded. |
-| `instagramApiBase` | | by token | Tokens starting with `IG` use `graph.instagram.com`, all others `graph.facebook.com`. Set this only to override. |
+| In `config.json` | Default | Meaning |
+| --- | --- | --- |
+| `webUsername` | `admin` | User name for the web page. |
+| `webPasswordHash` | | The password, as a salted hash. Written by the service. Without it the default password `admin` is in force. |
+| `webPassword` | | Only to set a password by hand: type it here and restart; the service replaces it by its hash and empties the line. |
+| `apiToken` | | Token for scripts (`Authorization: Bearer …`), at least 16 characters. Without it, scripts use the web login as HTTP Basic. |
+| `instagramToken` | | Access token of the Instagram account. |
+| `instagramUserId` | | Numeric id of the Instagram account, in quotes. |
+| `publicBaseUrl` | | Internet address of the folder mounted at `/instagram`. |
+| `timeZone` | container's | Time zone of the calendar, e.g. `Europe/Budapest`. |
+| `lateLimitHours` | `12` | How late a part may still be posted. File only. |
+| `maxUploadMb` | `1024` | Largest file that can be uploaded. File only. |
+| `instagramApiBase` | by token | Tokens starting with `IG` use `graph.instagram.com`, all others `graph.facebook.com`. File only. |
 
-Each of them can also be an environment variable, which then wins over the file: `WEB_PASSWORD`,
-`WEB_USERNAME`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID`, `PUBLIC_BASE_URL`, `TZ`,
-`LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as environment variables: `PORT`
-(`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/instagram`).
+**Forgot the password?** Delete the `webPasswordHash` line from `config.json` and restart: the
+default login is back. Or type a new password into `webPassword`.
+
+Each setting can also be an environment variable, which then wins over the file and cannot be changed
+on the page: `WEB_USERNAME`, `WEB_PASSWORD`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID`,
+`PUBLIC_BASE_URL`, `TZ`, `LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as
+environment variables: `PORT` (`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/instagram`).
 
 The usual posting time and the Reel's distance from the carousel are set on the page (*Settings*).
 
@@ -163,6 +163,11 @@ The usual posting time and the Reel's distance from the carousel are set on the 
 
 - **Everything needs a login**, the page and the API. Eight wrong passwords from one address lock
   that address out for ten minutes.
+- **Change the default login first.** A new installation accepts `admin` / `admin` until you choose
+  your own password; the page reminds you until you do.
+- **The password is never stored.** `config.json` holds only its scrypt hash with a random salt, so
+  it cannot be read back from the file. Changing it signs out every other browser.
+- The Instagram token and the API token are never sent back to the page once saved.
 - The service speaks plain HTTP. Keep port 8787 inside your network, or put it behind your reverse
   proxy with HTTPS (Synology: *Control Panel → Login Portal → Reverse Proxy*). **Do not forward the
   port to the internet as it is.**
@@ -170,7 +175,8 @@ The usual posting time and the Reel's distance from the carousel are set on the 
 - Media sits in the public folder only during publishing, in a folder with a random 128-bit name.
   Leftovers from a crash are removed at the next start.
 - The Instagram token is only ever sent to Instagram. It is stripped from error messages and logs.
-- `config.json` holds your credentials in plain text. Keep the data folder private, never inside the
+- `config.json` holds the Instagram token and the API token in plain text (the service has to send
+  them). Keep the data folder private, never inside the
   public folder, and out of version control and backups you share.
 
 ## API
@@ -190,14 +196,14 @@ export SCHEDULER_URL=http://nas.local:8787 SCHEDULER_TOKEN=…   # apiToken from
 | `PATCH /api/posts/:id` | change text, times, switches |
 | `POST /api/posts/:id/:part/publish` | post one part now |
 | `GET /api/posts` · `GET /api/posts/:id` · `DELETE /api/posts/:id` | read, remove |
-| `GET /api/status` · `PUT /api/settings` · `GET /healthz` | state, defaults, health |
+| `GET /api/status` · `PUT /api/settings` · `PUT /api/config` · `GET /healthz` | state, posting defaults, connection settings and login, health |
 
 Details and examples: [docs/api.md](docs/api.md).
 
 ## Troubleshooting
 
-- **"Cannot start: …"** in the container's log — the message names the setting to fix in
-  `config.json`.
+- **"Finish the setup" stays on the page** — it lists what is missing; a line starting with
+  *Unknown setting* or naming a setting points to a mistake in `config.json`.
 - **"Instagram not connected"** — hover the pill for Instagram's answer. Usually the token is
   wrong or expired, or `instagramUserId` belongs to another account.
 - **"Public folder problem"** — the service wrote a test file to `/instagram` and could not read it back
@@ -217,7 +223,7 @@ Node.js 24, no dependencies.
 npm test            # unit and API tests
 npm run check       # syntax check + secrets scan
 git config core.hooksPath .githooks   # run the secrets scan before every commit
-DATA_DIR=./data PUBLIC_DIR=./public npm start   # settings in ./data/config.json
+DATA_DIR=./data PUBLIC_DIR=./public npm start   # then open http://localhost:8787, admin / admin
 ```
 
 `scripts/check-secrets.mjs` refuses access tokens, private keys, `config.json` and `.env` files, and media in the

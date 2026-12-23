@@ -13,3 +13,6 @@ form.addEventListener('submit', async (event) => {
   const data = await response?.json().catch(() => null);
   message.textContent = data?.error ?? 'The service did not answer.';
 });
+
+// A new installation still has the default login; say so, for as long as that is true.
+fetch('/api/signin').then((r) => r.json()).then((info) => { document.getElementById('firstTime').hidden = !info.defaultLogin; }).catch(() => {});

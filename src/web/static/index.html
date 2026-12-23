@@ -22,6 +22,12 @@
 </header>
 
 <main>
+  <section id="setup" class="panel notice setup" hidden aria-labelledby="setupTitle">
+    <h2 id="setupTitle">Finish the setup</h2>
+    <ul id="setupList"></ul>
+    <div><button type="button" class="action primary" id="setupOpen">Open settings</button></div>
+  </section>
+
   <section id="attention" class="panel notice" hidden aria-labelledby="attentionTitle">
     <h2 id="attentionTitle">Needs your attention</h2>
     <ul id="attentionList"></ul>
@@ -102,21 +108,56 @@
 </dialog>
 
 <dialog id="settingsDialog" aria-labelledby="settingsTitleLabel">
-  <form class="dialog-body" id="settingsForm" method="dialog">
+  <form class="dialog-body" id="settingsForm" method="dialog" autocomplete="off">
     <div class="dialog-head">
       <h2 id="settingsTitleLabel">Settings</h2>
       <button type="button" class="icon-button" id="settingsClose" aria-label="Close"></button>
     </div>
-    <p class="muted small">Used when a new post comes without times. Existing posts do not change.</p>
+    <ul id="settingsProblems" class="error-text" hidden></ul>
+
+    <h3>Instagram account</h3>
+    <label>Access token
+      <input type="password" id="cfgInstagramToken" autocomplete="off" spellcheck="false">
+      <span class="muted small" id="cfgInstagramTokenHint"></span>
+    </label>
+    <label>Account id <input type="text" id="cfgInstagramUserId" inputmode="numeric" placeholder="17841400000000000" autocomplete="off"></label>
+
+    <h3>Public folder</h3>
+    <label>Its internet address
+      <input type="text" id="cfgPublicBaseUrl" placeholder="https://media.example.com/instagram" autocomplete="off" spellcheck="false">
+      <span class="muted small">The address under which the folder mounted at /instagram is reachable. Instagram downloads the pictures and videos from there.</span>
+    </label>
+
+    <h3>Posting</h3>
     <div class="field-row">
       <label>Usual posting time <input type="time" id="settingsTime" required></label>
       <label>Reel, days after the carousel <input type="number" id="settingsOffset" min="0" max="14" step="1" required></label>
     </div>
+    <label>Time zone
+      <input type="text" id="cfgTimeZone" placeholder="Europe/London" autocomplete="off" spellcheck="false">
+      <span class="muted small" id="cfgTimeZoneHint"></span>
+    </label>
+
+    <h3>Login</h3>
+    <div class="field-row">
+      <label>User name <input type="text" id="cfgWebUsername" autocomplete="off" spellcheck="false" required></label>
+      <label>New password <input type="password" id="cfgNewPassword" autocomplete="new-password" minlength="8" placeholder="leave empty to keep"></label>
+    </div>
+    <label id="cfgCurrentPasswordRow" hidden>Current password, to confirm the change
+      <input type="password" id="cfgCurrentPassword" autocomplete="current-password">
+    </label>
+
+    <h3>Scripts</h3>
+    <label>API token for uploads
+      <span class="row"><input type="password" id="cfgApiToken" autocomplete="off" spellcheck="false"><button type="button" class="action" id="cfgApiTokenNew">New token</button></span>
+      <span class="muted small" id="cfgApiTokenHint"></span>
+    </label>
+
     <div id="settingsInfo" class="muted small"></div>
     <p id="settingsMessage" class="message" aria-live="polite"></p>
     <div class="dialog-foot">
       <button type="button" class="action" id="settingsCheck">Check connections again</button>
-      <button type="submit" class="action primary">Save</button>
+      <button type="submit" class="action primary" id="settingsSave">Save</button>
     </div>
   </form>
 </dialog>

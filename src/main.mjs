@@ -2,56 +2,58 @@
 // publishes each one at its time.
 
 import { readFileSync } from 'node:fs';
-import { ConfigError, configPath, ensureConfigFile, describeConfig, loadConfig } from './config.mjs';
-import { createInstagram } from './instagram.mjs';
-import { createPublicFiles } from './public-files.mjs';
+import { configPath, describeConfig, ensureConfigFile, sealPassword } from './config.mjs';
 import { createPublisher } from './publisher.mjs';
+import { createRuntime } from './runtime.mjs';
 import { createStore } from './store.mjs';
 import { timeZone } from './time.mjs';
-import { createAuth } from './web/auth.mjs';
 import { createWebServer } from './web/server.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
+const env = { ...process.env };   // as the container was started; TZ is changed later by the settings
 
-let config;
-try {
-  config = loadConfig();
-} catch (error) {
-  if (!(error instanceof ConfigError)) throw error;
-  console.error(`Cannot start: ${error.message}`);
-  const done = ensureConfigFile();
-  if (done === 'created') console.error(`An empty ${configPath()} was created. Fill it in and start the container again.`);
-  if (done === 'completed') console.error(`The missing settings were added to ${configPath()} as empty placeholders. Fill them in and start the container again.`);
-  process.exit(78);
-}
+// config.json: made if it is missing, and a password typed into it is replaced by its hash.
+const made = ensureConfigFile(env);
+if (made === 'created') log(`created ${configPath(env)} with empty placeholders`);
+if (made === 'completed') log(`added the missing placeholders to ${configPath(env)}`);
+if (sealPassword(env)) log(`the password in ${configPath(env)} was replaced by its hash`);
 
-if (config.timeZone) process.env.TZ = config.timeZone;   // before the first local time is read
+const runtime = createRuntime(env);
+const { config, instagram, publicFiles, auth } = runtime;
 
 log(`instapigeon ${version}, time zone ${timeZone()}`);
 log(`settings: ${JSON.stringify(describeConfig(config))}`);   // never the password or a token
+for (const problem of config.problems) log(`SETTINGS PROBLEM: ${problem}`);
+if (config.web.defaultLogin) log('The default login (admin / admin) is in force. Sign in and choose your own password in Settings.');
+if (!runtime.ready()) log('Not everything is set up yet: open the page, then Settings. Nothing is posted until then.');
 
 const store = createStore(config.dataDir);
-const instagram = createInstagram(config.instagram);
-const publicFiles = createPublicFiles(config);
 const publisher = createPublisher({ store, instagram, publicFiles, dataDir: config.dataDir, lateLimitHours: config.lateLimitHours, log });
-const auth = createAuth({ ...config.web, apiToken: config.apiToken });
 
 const interrupted = publisher.recover();
 if (interrupted) log(`${interrupted} part(s) were being published when the service stopped; they are marked as failed, check Instagram.`);
 const swept = publicFiles.sweep(0);
 if (swept) log(`removed ${swept} leftover folder(s) from the public folder`);
 
-const server = createWebServer({ config, store, publisher, instagram, publicFiles, auth, version, log });
+const server = createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig: runtime.apply, version, log });
 server.listen(config.port, () => log(`web page and API on port ${config.port}`));
 
-instagram.account().then(
-  (account) => log(`Instagram account: @${account.username}`),
-  (error) => log(`Instagram is NOT reachable with these credentials: ${error.message}`),
-);
+const greet = () => {
+  if (!runtime.ready()) return;
+  instagram.account().then(
+    (account) => log(`Instagram account: @${account.username}`),
+    (error) => log(`Instagram is NOT reachable with these credentials: ${error.message}`),
+  );
+};
+greet();
+runtime.onChange(greet);
 
-// Look twice a minute whether something is due.
-const tick = () => publisher.tick().catch((error) => log(`publishing failed unexpectedly: ${error.message}`));
+// Look twice a minute whether something is due. Until the service is set up, due parts wait.
+const tick = () => {
+  if (!runtime.ready()) return;
+  publisher.tick().catch((error) => log(`publishing failed unexpectedly: ${error.message}`));
+};
 const timer = setInterval(tick, 30_000);
 tick();
 

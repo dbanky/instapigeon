@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import { dirname, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { ConfigError } from '../config.mjs';
 import { videoSeconds } from '../mp4.mjs';
+import { hashPassword } from '../password.mjs';
 import { PostError, KINDS, addFile, checkFileName, editPart, editText, newPost, schedulePost, view } from '../posts.mjs';
 import { mediaDirOf } from '../publisher.mjs';
 import { stamp, timeZone } from '../time.mjs';
@@ -63,7 +65,8 @@ function looksLike(path, type) {
   return type === 'image' ? head[0] === 0xff && head[1] === 0xd8 : head.toString('latin1', 4, 8) === 'ftyp';
 }
 
-export function createWebServer({ config, store, publisher, instagram, publicFiles, auth, version, log = console.log }) {
+// `applyConfig(changes)` checks and saves changed settings and puts them in force (see ../runtime.mjs).
+export function createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig, version, log = console.log }) {
   const guard = createGuard();
   const cache = { account: null, folder: null, at: 0 };
 
@@ -88,7 +91,60 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       settings: store.settings(),
       lateLimitHours: config.lateLimitHours,
       apiToken: Boolean(config.apiToken),
+      // What still has to be done before the service can post, and before it is safe.
+      setup: {
+        defaultLogin: Boolean(config.web?.defaultLogin),
+        instagram: Boolean(config.instagram?.token && config.instagram?.userId),
+        publicFolder: Boolean(config.publicBaseUrl),
+      },
+      // The settings, without any secret: for those only whether they are set.
+      config: {
+        webUsername: config.web?.username ?? '',
+        instagramUserId: config.instagram?.userId ?? '',
+        instagramToken: Boolean(config.instagram?.token),
+        publicBaseUrl: config.publicBaseUrl ?? '',
+        timeZone: config.timeZone ?? '',
+        locked: config.locked ?? [],
+        problems: config.problems ?? [],
+      },
     };
+  }
+
+  const TEXT_SETTINGS = ['webUsername', 'apiToken', 'instagramToken', 'instagramUserId', 'publicBaseUrl', 'timeZone'];
+
+  // Changes the connection settings and the login. A secret that is not sent stays as it is; an
+  // empty text removes a setting. Changing the login needs the current password.
+  async function changeConfig(req, res, address, secure) {
+    if (!applyConfig) throw new HttpError(404, 'There is no such address.');
+    const body = await readJson(req, 20_000);
+    const changes = {};
+    for (const key of TEXT_SETTINGS) {
+      if (body[key] === undefined) continue;
+      if (typeof body[key] !== 'string') throw new HttpError(400, `${key} must be a text.`);
+      changes[key] = body[key].trim();
+    }
+    const newName = changes.webUsername !== undefined && changes.webUsername !== config.web.username;
+    if (changes.webUsername === '') throw new HttpError(400, 'The user name cannot be empty.');
+    if (body.newPassword !== undefined || newName) {
+      if (guard.blocked(address)) throw new HttpError(429, 'Too many wrong tries. Wait ten minutes.');
+      if (!auth.matches(config.web.username, body.currentPassword ?? '')) {
+        guard.wrong(address);
+        throw new HttpError(403, 'The current password is wrong.');
+      }
+      if (body.newPassword !== undefined) {
+        if (typeof body.newPassword !== 'string' || body.newPassword.length < 8) throw new HttpError(400, 'The new password needs at least 8 characters.');
+        if (body.newPassword.length > 200) throw new HttpError(400, 'The new password is too long.');
+        changes.webPasswordHash = hashPassword(body.newPassword);
+      } else if (config.web.defaultLogin) {
+        throw new HttpError(400, 'Choose a password together with the new user name.');
+      }
+    }
+    if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to change.');
+    applyConfig(changes);
+    cache.at = 0;
+    log(`settings changed on the page: ${Object.keys(changes).map((k) => (k === 'webPasswordHash' ? 'password' : k)).join(', ')}`);
+    // The login may have changed, which ends every session: this one continues with a new cookie.
+    return send(res, 200, { ok: true }, { 'Set-Cookie': auth.sessionCookie(secure) });
   }
 
   const postOr404 = (id) => {
@@ -127,11 +183,13 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
     }
   }
 
-  async function api(req, res, path, query) {
+  async function api(req, res, path, query, address, secure) {
     const method = req.method;
     let m;
 
     if (path === '/api/status' && method === 'GET') return send(res, 200, await status(query.get('fresh') === '1'));
+
+    if (path === '/api/config' && method === 'PUT') return changeConfig(req, res, address, secure);
 
     if (path === '/api/settings' && method === 'PUT') {
       try { return send(res, 200, store.setSettings(await readJson(req))); } catch (e) {
@@ -223,6 +281,8 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       guard.right(address);
       return send(res, 200, { ok: true }, { 'Set-Cookie': auth.sessionCookie(secure) });
     }
+    // The sign-in page tells a new owner the default login, for as long as it is in force.
+    if (path === '/api/signin' && req.method === 'GET') return send(res, 200, { defaultLogin: Boolean(config.web?.defaultLogin) });
     if (path === '/api/signout' && req.method === 'POST') return send(res, 200, { ok: true }, { 'Set-Cookie': auth.clearCookie() });
 
     const isApi = path.startsWith('/api/');
@@ -234,18 +294,18 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       guard.wrong(address);
     }
     if (how === 'wrong' || how === 'none') {
-      if (isApi) return send(res, 401, { error: 'Sign in, or send the API token: "Authorization: Bearer <API_TOKEN>".' }, { 'WWW-Authenticate': 'Bearer' });
+      if (isApi) return send(res, 401, { error: 'Sign in, or send the API token: "Authorization: Bearer <apiToken>".' }, { 'WWW-Authenticate': 'Bearer' });
       return send(res, 302, '', { Location: '/signin.html' });
     }
 
-    if (isApi) return api(req, res, path, url.searchParams);
+    if (isApi) return api(req, res, path, url.searchParams, address, secure);
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     return page(req, res, path);
   }
 
   return createServer((req, res) => {
     handle(req, res).catch((error) => {
-      const status = error instanceof HttpError ? error.status : error instanceof PostError ? 400 : error instanceof URIError ? 400 : 500;
+      const status = error instanceof HttpError ? error.status : error instanceof PostError || error instanceof ConfigError ? 400 : error instanceof URIError ? 400 : 500;
       if (status === 500) log(`request failed: ${req.method} ${req.url?.split('?')[0]}: ${error.stack ?? error.message}`);
       if (res.headersSent) return res.destroy();
       send(res, status, { error: status === 500 ? 'Something went wrong in the service. See its log.' : error.message });
