@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Instapigeon</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img class="brand-mark" src="logo.svg" alt="" width="30" height="30"><h1>Instapigeon</h1></div>
+  <div class="top-actions">
+    <span id="accountPill" class="pill" aria-live="polite"><span class="dot"></span>Connecting…</span>
+    <span id="folderPill" class="pill" aria-live="polite" hidden></span>
+    <button type="button" class="icon-button" id="settingsButton" aria-label="Settings" title="Settings"></button>
+    <button type="button" class="icon-button" id="themeButton" aria-label="Light or dark" title="Light or dark"></button>
+    <button type="button" class="icon-button" id="signoutButton" aria-label="Sign out" title="Sign out"></button>
+  </div>
+</header>
+
+<main>
+  <section id="attention" class="panel notice" hidden aria-labelledby="attentionTitle">
+    <h2 id="attentionTitle">Needs your attention</h2>
+    <ul id="attentionList"></ul>
+  </section>
+
+  <section aria-labelledby="monthTitle">
+    <div class="toolbar">
+      <div class="row">
+        <button type="button" class="icon-button" id="previous" aria-label="Previous month"></button>
+        <h2 class="month-title" id="monthTitle"></h2>
+        <button type="button" class="icon-button" id="next" aria-label="Next month"></button>
+        <button type="button" class="action" id="today">Today</button>
+      </div>
+      <button type="button" class="action primary" id="newPost">New post</button>
+    </div>
+  </section>
+
+  <section class="panel calendar" aria-label="Calendar">
+    <div class="weekdays" aria-hidden="true"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
+    <div class="days" id="days"></div>
+    <p id="emptyMonth" class="empty muted" hidden>Nothing is planned in this month.</p>
+  </section>
+
+  <div class="legend" id="legend" aria-hidden="true"></div>
+
+  <details class="panel" id="historyPanel">
+    <summary>History <span id="historyCount" class="muted"></span></summary>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Published</th><th>What</th><th>Post</th><th>Link</th></tr></thead>
+        <tbody id="historyRows"></tbody>
+      </table>
+    </div>
+    <p class="muted small">Published posts keep their text and link here. Their pictures and videos are deleted from the service.</p>
+  </details>
+</main>
+
+<dialog id="postDialog" aria-labelledby="postTitleLabel">
+  <form class="dialog-body" id="postForm" method="dialog">
+    <div class="dialog-head">
+      <h2 id="postTitleLabel">Post</h2>
+      <button type="button" class="icon-button" id="postClose" aria-label="Close"></button>
+    </div>
+    <label>Title (only for you) <input type="text" id="postTitle" maxlength="120"></label>
+    <div class="media" id="postMedia"></div>
+    <label>Caption <textarea id="postCaption" maxlength="2200"></textarea></label>
+    <div class="parts" id="postParts"></div>
+    <p id="postMessage" class="message" aria-live="polite"></p>
+    <div class="dialog-foot">
+      <button type="button" class="action danger" id="postDelete">Delete post</button>
+      <button type="submit" class="action primary" id="postSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="newDialog" aria-labelledby="newTitleLabel">
+  <form class="dialog-body" id="newForm" method="dialog">
+    <div class="dialog-head">
+      <h2 id="newTitleLabel">New post</h2>
+      <button type="button" class="icon-button" id="newClose" aria-label="Close"></button>
+    </div>
+    <label>Title (only for you) <input type="text" id="newTitle" maxlength="120" required></label>
+    <label>Pictures and video
+      <input type="file" id="newFiles" multiple accept=".jpg,.jpeg,.mp4,.mov" required>
+      <span class="muted small">JPEG pictures become the carousel, in name order. One MP4 or MOV video becomes the Reel and the Story.</span>
+    </label>
+    <label>Caption <textarea id="newCaption" maxlength="2200"></textarea></label>
+    <label>First day
+      <input type="date" id="newDate">
+      <span class="muted small">Leave empty for the next free day. You can change every time afterwards.</span>
+    </label>
+    <p id="newMessage" class="message" aria-live="polite"></p>
+    <div class="dialog-foot">
+      <span></span>
+      <button type="submit" class="action primary" id="newCreate">Upload and schedule</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settingsDialog" aria-labelledby="settingsTitleLabel">
+  <form class="dialog-body" id="settingsForm" method="dialog">
+    <div class="dialog-head">
+      <h2 id="settingsTitleLabel">Settings</h2>
+      <button type="button" class="icon-button" id="settingsClose" aria-label="Close"></button>
+    </div>
+    <p class="muted small">Used when a new post comes without times. Existing posts do not change.</p>
+    <div class="field-row">
+      <label>Usual posting time <input type="time" id="settingsTime" required></label>
+      <label>Reel, days after the carousel <input type="number" id="settingsOffset" min="0" max="14" step="1" required></label>
+    </div>
+    <div id="settingsInfo" class="muted small"></div>
+    <p id="settingsMessage" class="message" aria-live="polite"></p>
+    <div class="dialog-foot">
+      <button type="button" class="action" id="settingsCheck">Check connections again</button>
+      <button type="submit" class="action primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

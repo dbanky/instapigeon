@@ -1,0 +1,16 @@
+{
+  "name": "instapigeon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A small self-hosted service that posts carousels, Reels and Stories to one Instagram account at the time you set.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test",
+    "check": "for f in $(find src test scripts -name '*.mjs' -o -name '*.js'); do node --check \"$f\" || exit 1; done && node scripts/check-secrets.mjs"
+  }
+}

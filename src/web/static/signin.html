@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in · Instapigeon</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="panel signin" aria-labelledby="title">
+    <div class="brand"><img class="brand-mark" src="logo.svg" alt="" width="30" height="30"><h1 id="title">Instapigeon</h1></div>
+    <form id="form">
+      <label>User name <input type="text" id="username" autocomplete="username" required autofocus></label>
+      <label>Password <input type="password" id="password" autocomplete="current-password" required></label>
+      <button class="action primary">Sign in</button>
+      <p id="message" class="message bad" aria-live="polite"></p>
+    </form>
+  </section>
+</main>
+<script src="signin.js"></script>
+</body>
+</html>

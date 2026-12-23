@@ -1,0 +1,14 @@
+.git
+.github
+.githooks
+.env
+.env.*
+data
+public
+docs
+examples
+scripts
+test
+node_modules
+*.md
+!README.md

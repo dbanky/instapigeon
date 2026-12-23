@@ -1,0 +1,21 @@
+# Your real settings, credentials and runtime data never belong in the repository
+.env
+.env.*
+!.env.example
+/data/
+/public/
+/config.json
+*.pem
+*.key
+*.p12
+secrets*
+# Media is uploaded to the service, never committed
+*.mp4
+*.mov
+*.jpg
+*.jpeg
+!docs/*.jpg
+node_modules/
+npm-debug.log*
+*.log
+.DS_Store

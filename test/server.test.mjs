@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { createPublicFiles } from '../src/public-files.mjs';
+import { createPublisher } from '../src/publisher.mjs';
+import { createStore } from '../src/store.mjs';
+import { addDays, stamp } from '../src/time.mjs';
+import { createAuth, createGuard } from '../src/web/auth.mjs';
+import { createWebServer } from '../src/web/server.mjs';
+import { JPEG, MP4, fakeInstagram, folders } from './helpers.mjs';
+
+const API_TOKEN = 'an-api-token-for-tests';
+const WEB = { username: 'admin', password: 'a-web-password' };
+let base, server, dirs, instagram, store;
+
+before(async () => {
+  dirs = folders();
+  instagram = fakeInstagram();
+  store = createStore(dirs.dataDir);
+  const config = { dataDir: dirs.dataDir, publicBaseUrl: 'https://media.test/ig', maxUploadBytes: 1000, lateLimitHours: 12, apiToken: API_TOKEN };
+  const publicFiles = { ...createPublicFiles({ publicDir: dirs.publicDir, publicBaseUrl: config.publicBaseUrl }), probe: async () => ({ ok: true, detail: 'reachable' }) };
+  const publisher = createPublisher({ store, instagram, publicFiles, dataDir: dirs.dataDir, log: () => {}, sleep: async () => {}, pollMs: 0 });
+  server = createWebServer({ config, store, publisher, instagram, publicFiles, auth: createAuth({ ...WEB, apiToken: API_TOKEN }), version: '0.0.0-test', log: () => {} });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+const call = (method, path, { body, headers = {}, token = API_TOKEN } = {}) => fetch(base + path, {
+  method, redirect: 'manual',
+  headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body && !Buffer.isBuffer(body) && { 'Content-Type': 'application/json' }), ...headers },
+  body: Buffer.isBuffer(body) ? body : body ? JSON.stringify(body) : undefined,
+});
+const json = async (method, path, options) => { const r = await call(method, path, options); return { status: r.status, data: r.status === 204 ? null : await r.json() }; };
+
+test('nothing but the sign-in page is open without a login', async () => {
+  assert.equal((await call('GET', '/healthz', { token: null })).status, 200);
+  assert.equal((await call('GET', '/signin.html', { token: null })).status, 200);
+  const page = await call('GET', '/', { token: null });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('location'), '/signin.html');
+  assert.equal((await call('GET', '/app.js', { token: null })).status, 302);
+  assert.equal((await call('GET', '/api/posts', { token: null })).status, 401);
+  assert.equal((await call('GET', '/api/posts', { token: 'wrong-token-wrong-token' })).status, 401);
+});
+
+test('signing in gives a session cookie that opens the page; a wrong password does not', async () => {
+  const wrong = await json('POST', '/api/signin', { token: null, body: { username: 'admin', password: 'nope' } });
+  assert.equal(wrong.status, 401);
+  const right = await call('POST', '/api/signin', { token: null, body: WEB });
+  assert.equal(right.status, 200);
+  const cookie = right.headers.get('set-cookie');
+  assert.match(cookie, /HttpOnly; SameSite=Strict/);
+  const page = await call('GET', '/', { token: null, headers: { Cookie: cookie.split(';')[0] } });
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
+  const basic = await call('GET', '/api/posts', { token: null, headers: { Authorization: 'Basic ' + Buffer.from('admin:a-web-password').toString('base64') } });
+  assert.equal(basic.status, 200);
+});
+
+test('password guessing is slowed down', () => {
+  let now = 0;
+  const guard = createGuard({ limit: 3, windowMs: 1000, now: () => now });
+  for (let i = 0; i < 3; i++) guard.wrong('1.2.3.4');
+  assert.ok(guard.blocked('1.2.3.4'));
+  assert.ok(!guard.blocked('5.6.7.8'));
+  now = 1001;
+  assert.ok(!guard.blocked('1.2.3.4'));
+});
+
+test('the whole way: create, upload, schedule, change, publish now, history without media', async () => {
+  const created = await json('POST', '/api/posts', { body: { title: 'Tide', caption: 'A caption', alt: { '01.jpg': 'Low tide' } } });
+  assert.equal(created.status, 201);
+  const id = created.data.id;
+
+  assert.equal((await call('PUT', `/api/posts/${id}/files/01.jpg`, { body: JPEG })).status, 201);
+  assert.equal((await call('PUT', `/api/posts/${id}/files/02.jpg`, { body: JPEG })).status, 201);
+  assert.equal((await call('PUT', `/api/posts/${id}/files/reel.mp4`, { body: MP4 })).status, 201);
+
+  const day = addDays(stamp().slice(0, 10), 3);
+  const scheduled = await json('POST', `/api/posts/${id}/schedule`, { body: { date: day } });
+  assert.equal(scheduled.status, 200);
+  assert.deepEqual(scheduled.data.parts.map((p) => [p.kind, p.when]), [['carousel', `${day}T18:00`], ['reel', `${addDays(day, 1)}T18:00`], ['story', `${addDays(day, 1)}T18:00`]]);
+
+  const changed = await json('PATCH', `/api/posts/${id}`, { body: { title: 'Tide story', story: { enabled: false }, reel: { when: `${addDays(day, 2)}T09:00` } } });
+  assert.equal(changed.data.title, 'Tide story');
+  assert.equal(changed.data.parts[2].enabled, false);
+  assert.equal(changed.data.parts[1].when, `${addDays(day, 2)}T09:00`);
+
+  const file = await call('GET', `/api/posts/${id}/files/01.jpg`);
+  assert.equal(file.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), JPEG);
+
+  for (const kind of ['carousel', 'reel']) {
+    assert.equal((await call('POST', `/api/posts/${id}/${kind}/publish`)).status, 202);
+    for (let i = 0; i < 100 && store.get(id).parts.find((p) => p.kind === kind).status !== 'published'; i++) await new Promise((r) => setTimeout(r, 10));
+  }
+  const done = (await json('GET', `/api/posts/${id}`)).data;
+  assert.equal(done.state, 'done');
+  assert.deepEqual(done.parts.map((p) => p.status), ['published', 'published', 'scheduled']);
+  assert.ok(done.parts[0].link.startsWith('https://instagram.test/'));
+  assert.deepEqual(done.files, []);
+  assert.equal(existsSync(join(dirs.dataDir, 'media', id)), false);
+  assert.equal((await call('GET', `/api/posts/${id}/files/01.jpg`)).status, 404);
+  assert.ok(!instagram.calls.some((c) => c.name === 'story'), 'the switched-off story was not posted');
+
+  const saved = readFileSync(join(dirs.dataDir, 'posts.json'), 'utf8');
+  assert.ok(!saved.includes(API_TOKEN) && !saved.includes(WEB.password), 'no credential is written to the data file');
+});
+
+test('uploads are checked: name, real content, size, and nothing escapes the post folder', async () => {
+  const { data: { id } } = await json('POST', '/api/posts', { body: { title: 'Checks' } });
+  const put = (name, body) => json('PUT', `/api/posts/${id}/files/${name}`, { body });
+  assert.match((await put('notes.txt', JPEG)).data.error, /Only \.jpg/);
+  assert.match((await put('fake.jpg', MP4)).data.error, /not a JPEG/);
+  assert.match((await put('fake.mp4', JPEG)).data.error, /not a MP4/);
+  assert.equal((await put('big.jpg', Buffer.concat([JPEG, Buffer.alloc(2000)]))).status, 413);
+  assert.equal((await put('..%2F..%2Fposts.json', JPEG)).status, 400);
+  assert.equal((await put('%2Fetc%2Fpasswd.jpg', JPEG)).status, 400);
+  assert.equal((await json('POST', `/api/posts/${id}/schedule`, { body: {} })).status, 400, 'nothing uploaded, nothing to schedule');
+  assert.equal((await call('DELETE', `/api/posts/${id}`)).status, 204);
+  assert.equal((await call('GET', `/api/posts/${id}`)).status, 404);
+});
+
+test('status shows the account and never a credential; settings are validated', async () => {
+  const { data } = await json('GET', '/api/status');
+  assert.equal(data.account.username, 'tester');
+  assert.equal(data.publicFolder.ok, true);
+  assert.equal(data.apiToken, true);
+  const text = JSON.stringify(data);
+  assert.ok(!text.includes(API_TOKEN) && !text.includes(WEB.password));
+  assert.equal((await json('PUT', '/api/settings', { body: { time: '25:00' } })).status, 400);
+  assert.deepEqual((await json('PUT', '/api/settings', { body: { time: '07:30', reelOffsetDays: 0 } })).data, { time: '07:30', reelOffsetDays: 0 });
+  assert.equal((await json('GET', '/api/nothing')).status, 404);
+  assert.equal((await json('POST', '/api/posts', { body: [1, 2] })).status, 400);
+});

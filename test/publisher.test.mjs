@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { InstagramError } from '../src/instagram.mjs';
+import { addFile, newPost, schedulePost } from '../src/posts.mjs';
+import { createPublicFiles, PREFIX } from '../src/public-files.mjs';
+import { createPublisher } from '../src/publisher.mjs';
+import { createStore } from '../src/store.mjs';
+import { fakeInstagram, folders, putMedia } from './helpers.mjs';
+
+const settings = { time: '18:00', reelOffsetDays: 1 };
+const planned = new Date(2026, 11, 22, 12, 0);
+
+function world({ instagram = fakeInstagram(), clock = new Date(2026, 11, 22, 18, 0), names = ['01.jpg', '02.jpg', 'reel.mp4'] } = {}) {
+  const dirs = folders();
+  const store = createStore(dirs.dataDir);
+  const post = newPost({ title: 'Tide', caption: 'Caption', alt: { '01.jpg': 'Alt one' } });
+  for (const name of names) addFile(post, name, 10);
+  schedulePost(post, {}, { settings, now: planned });
+  store.add(post);
+  putMedia(dirs.dataDir, post.id, names);
+  const seenPublic = [];
+  const real = createPublicFiles({ publicDir: dirs.publicDir, publicBaseUrl: 'https://media.test/ig' });
+  const publicFiles = { ...real, expose: (...a) => { const r = real.expose(...a); seenPublic.push({ ...r, files: readdirSync(join(dirs.publicDir, r.folder)) }); return r; } };
+  const state = { now: clock };
+  const publisher = createPublisher({ store, instagram, publicFiles, dataDir: dirs.dataDir, log: () => {}, now: () => state.now, sleep: async () => {}, pollMs: 0 });
+  return { ...dirs, store, post, publisher, instagram, seenPublic, state };
+}
+
+test('at its time the carousel is published: children, carousel, publish, then the public copy is gone', async () => {
+  const w = world();
+  await w.publisher.tick();
+  const [carousel, reel] = w.post.parts;
+  assert.equal(carousel.status, 'published');
+  assert.equal(carousel.link, 'https://instagram.test/media-of-car3');
+  assert.equal(reel.status, 'scheduled', 'the reel is due tomorrow');
+  const sent = w.instagram.calls.filter((c) => c.name !== 'state').map((c) => c.name);
+  assert.deepEqual(sent, ['picture', 'picture', 'carousel', 'publish', 'link']);
+  assert.equal(w.instagram.calls[0].args.alt, 'Alt one');
+  assert.equal(w.instagram.calls[0].args.inCarousel, true);
+  assert.match(w.instagram.calls[0].args.url, new RegExp(`^https://media\\.test/ig/${PREFIX}[a-f0-9]{32}/01\\.jpg$`));
+  assert.deepEqual(w.seenPublic[0].files, ['01.jpg', '02.jpg'], 'only the files of this part were public');
+  assert.deepEqual(readdirSync(w.publicDir), [], 'nothing stays in the public folder');
+  assert.equal(w.store.get(w.post.id).parts[0].status, 'published', 'saved');
+});
+
+test('the next day the reel and its story go out, in that order; then the media is deleted and the post is history', async () => {
+  const w = world();
+  await w.publisher.tick();
+  w.state.now = new Date(2026, 11, 23, 18, 0);
+  await w.publisher.tick();
+  assert.deepEqual(w.post.parts.map((p) => p.status), ['published', 'published', 'published']);
+  const order = w.instagram.calls.filter((c) => ['carousel', 'reel', 'story'].includes(c.name)).map((c) => c.name);
+  assert.deepEqual(order, ['carousel', 'reel', 'story']);
+  assert.equal(w.instagram.calls.find((c) => c.name === 'story').args.video, true);
+  assert.equal(w.post.state, 'done');
+  assert.deepEqual(w.post.files, []);
+  assert.equal(existsSync(join(w.dataDir, 'media', w.post.id)), false, 'pictures and video are not kept');
+});
+
+test('a single picture is posted as a photo with the caption', async () => {
+  const w = world({ names: ['01.jpg'] });
+  await w.publisher.tick();
+  const call = w.instagram.calls.find((c) => c.name === 'picture');
+  assert.equal(call.args.caption, 'Caption');
+  assert.equal(call.args.inCarousel, undefined);
+  assert.ok(!w.instagram.calls.some((c) => c.name === 'carousel'));
+  assert.equal(w.post.state, 'done');
+});
+
+test('switched-off parts and parts of the future are left alone', async () => {
+  const w = world();
+  w.post.parts[0].enabled = false;
+  await w.publisher.tick();
+  assert.equal(w.instagram.calls.length, 0);
+  assert.equal(w.post.parts[0].status, 'scheduled');
+});
+
+test('a failure is recorded with its reason, cleans up, and is not retried by itself', async () => {
+  const instagram = fakeInstagram({ fail: { carousel: new InstagramError('The caption is too long.') } });
+  const w = world({ instagram });
+  await w.publisher.tick();
+  assert.equal(w.post.parts[0].status, 'failed');
+  assert.equal(w.post.parts[0].error, 'The caption is too long.');
+  assert.deepEqual(readdirSync(w.publicDir), []);
+  const before = instagram.calls.length;
+  await w.publisher.tick();
+  assert.equal(instagram.calls.length, before, 'no second try without the owner');
+});
+
+test('Instagram reporting ERROR for a container fails the part with Instagram\'s words', async () => {
+  const instagram = fakeInstagram({ states: [{ code: 'IN_PROGRESS', detail: '' }, { code: 'ERROR', detail: 'The video format is not supported' }] });
+  const w = world({ instagram, names: ['reel.mp4'], clock: new Date(2026, 11, 22, 18, 0) });
+  w.post.parts[1].enabled = false;   // only the reel, without its story
+  await w.publisher.tick();
+  assert.equal(w.post.parts[0].status, 'failed');
+  assert.match(w.post.parts[0].error, /video format is not supported/);
+  assert.ok(!instagram.calls.some((c) => c.name === 'publish'));
+});
+
+test('a part that is far too late is marked missed, not posted', async () => {
+  const w = world({ clock: new Date(2026, 11, 23, 9, 0) });   // 15 hours after the carousel's time
+  await w.publisher.tick();
+  assert.equal(w.post.parts[0].status, 'failed');
+  assert.match(w.post.parts[0].error, /^Missed/);
+  assert.equal(w.instagram.calls.length, 0);
+});
+
+test('after a restart, a part caught mid-publish is failed with a warning, never posted again by itself', async () => {
+  const w = world();
+  w.post.parts[0].status = 'publishing';
+  assert.equal(w.publisher.recover(), 1);
+  assert.equal(w.post.parts[0].status, 'failed');
+  assert.match(w.post.parts[0].error, /Check Instagram/);
+  await w.publisher.tick();
+  assert.equal(w.instagram.calls.length, 0);
+});
+
+test('the public folder: only our own folders are ever removed', async () => {
+  const { publicDir, dataDir } = folders();
+  putMedia(dataDir, 'p1', ['01.jpg']);
+  putMedia(publicDir, '..', []);
+  const files = createPublicFiles({ publicDir, publicBaseUrl: 'https://media.test' });
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  mkdirSync(join(publicDir, 'family-photos'));
+  writeFileSync(join(publicDir, 'index.html'), 'hello');
+  const { folder } = files.expose(join(dataDir, 'media', 'p1'), ['01.jpg']);
+  files.remove('family-photos');
+  assert.ok(existsSync(join(publicDir, 'family-photos')), 'a folder that is not ours stays');
+  assert.equal(files.sweep(0, Date.now() + 1000), 1);
+  assert.deepEqual(readdirSync(publicDir).sort(), ['family-photos', 'index.html']);
+  assert.ok(!existsSync(join(publicDir, folder)));
+});
