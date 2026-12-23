@@ -1,6 +1,6 @@
 # instapigeon — example Compose file (also works as a Synology Container Manager project).
 #
-#   1. Mount, as /instagram, a folder that your web server already shows to the internet.
+#   1. Mount, as /public, a folder that your web server already shows to the internet.
 #   2. docker compose up -d   — then open http://<host>:8787 and sign in with admin / admin.
 #   3. The page tells you what to set: your own password, the Instagram account, the address of the
 #      public folder. Everything is saved in ./data/config.json.
@@ -15,4 +15,4 @@ services:
       - "8787:8787"
     volumes:
       - ./data:/data                         # config.json, the plan, the history, media waiting for its day
-      - /volume1/web/instagram:/instagram    # the folder your web server shows under publicBaseUrl
+      - /volume1/web/instagram:/public       # the folder your web server shows under publicBaseUrl

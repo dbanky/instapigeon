@@ -9,7 +9,7 @@ COPY package.json LICENSE ./
 COPY src ./src
 
 LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
-ENV NODE_ENV=production DATA_DIR=/data PUBLIC_DIR=/instagram PORT=8787
+ENV NODE_ENV=production DATA_DIR=/data PORT=8787
 VOLUME ["/data"]
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

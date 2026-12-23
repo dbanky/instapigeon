@@ -7,6 +7,13 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-23
+
+### Changed
+
+- **The public folder is mounted at `/public` again.** A container that still mounts it at
+  `/instagram` (versions 0.1.1 to 0.2.2) keeps working without a change.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added

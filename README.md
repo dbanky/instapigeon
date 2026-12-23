@@ -66,14 +66,14 @@ sub-folders there (`instapigeon-…`); it touches nothing else.
 
 Make a folder for the service, e.g. `/volume1/docker/instapigeon`, with a folder `data` in it, and
 start the container with two folders mounted: the data folder as `/data`, and the public folder as
-`/instagram`. With Compose (in Synology Container Manager: *Project → Create*), use
+`/public`. With Compose (in Synology Container Manager: *Project → Create*), use
 [`examples/docker-compose.yml`](examples/docker-compose.yml). Or with one command:
 
 ```sh
 docker run -d --name instapigeon --restart unless-stopped \
   -p 8787:8787 \
   -v /volume1/docker/instapigeon/data:/data \
-  -v /volume1/web/instagram:/instagram \
+  -v /volume1/web/instagram:/public \
   dbanky/instapigeon:latest
 ```
 
@@ -97,9 +97,6 @@ the token and the public folder can be reached. Then add your first post.
 ## Updating
 
 Pull the new image and recreate the container. Settings, plan and history live in `/data` and are kept.
-
-**From 0.1.0:** mount the public folder as `/instagram` instead of `/public`. Environment variables
-still work; everything else is now set on the page.
 
 ## Using it
 
@@ -143,7 +140,7 @@ the log say which one.
 | `apiToken` | | Token for scripts (`Authorization: Bearer …`), at least 16 characters. Without it, scripts use the web login as HTTP Basic. |
 | `instagramToken` | | Access token of the Instagram account. |
 | `instagramUserId` | | Numeric id of the Instagram account, in quotes. |
-| `publicBaseUrl` | | Internet address of the folder mounted at `/instagram`. |
+| `publicBaseUrl` | | Internet address of the folder mounted at `/public`. |
 | `timeZone` | container's | Time zone of the calendar, e.g. `Europe/Budapest`. |
 | `lateLimitHours` | `12` | How late a part may still be posted. File only. |
 | `maxUploadMb` | `1024` | Largest file that can be uploaded. File only. |
@@ -155,7 +152,7 @@ default login is back. Or type a new password into `webPassword`.
 Each setting can also be an environment variable, which then wins over the file and cannot be changed
 on the page: `WEB_USERNAME`, `WEB_PASSWORD`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID`,
 `PUBLIC_BASE_URL`, `TZ`, `LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as
-environment variables: `PORT` (`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/instagram`).
+environment variables: `PORT` (`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/public`).
 
 The usual posting time, and how many hours after its carousel a Reel follows (2 by default), are set
 on the page (*Settings*) too.
@@ -207,7 +204,7 @@ Details and examples: [docs/api.md](docs/api.md).
   *Unknown setting* or naming a setting points to a mistake in `config.json`.
 - **"Instagram not connected"** — hover the pill for Instagram's answer. Usually the token is
   wrong or expired, or `instagramUserId` belongs to another account.
-- **"Public folder problem"** — the service wrote a test file to `/instagram` and could not read it back
+- **"Public folder problem"** — the service wrote a test file to `/public` and could not read it back
   from `publicBaseUrl`. Check the volume mount, the address, and the folder's permissions. A grey
   pill means the service itself cannot reach that address (common behind a home router); Instagram
   still may. Publish one post to find out.

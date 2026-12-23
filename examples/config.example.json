@@ -19,7 +19,7 @@
   // Example: "instagramUserId": "17841400000000000"
   "instagramUserId": "",
 
-  // Internet address of the folder mounted at /instagram.
+  // Internet address of the folder mounted at /public.
   // Example: "publicBaseUrl": "https://media.example.com/instagram"
   "publicBaseUrl": "",
 

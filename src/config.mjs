@@ -41,7 +41,7 @@ const DOC = {
   apiToken: ['Optional: token for scripts that upload posts, at least 16 characters.', '"3f9c1e7a5b2d4c6e8f0a1b3c5d7e9f1a"'],
   instagramToken: ['Access token of the Instagram account, from developers.facebook.com. Keep it secret.', '"EAAGm0PX4ZCpsBA..."'],
   instagramUserId: ['Numeric id of the Instagram account, in quotes.', '"17841400000000000"'],
-  publicBaseUrl: ['Internet address of the folder mounted at /instagram.', '"https://media.example.com/instagram"'],
+  publicBaseUrl: ['Internet address of the folder mounted at /public.', '"https://media.example.com/instagram"'],
   timeZone: ['Time zone of the calendar. Empty: the container\'s own.', '"Europe/Budapest"'],
   lateLimitHours: ['How many hours late a part may still be posted.', '12'],
   maxUploadMb: ['Largest file that can be uploaded, in MB.', '1024'],
@@ -260,7 +260,7 @@ export function loadConfig(environment = process.env) {
   return {
     port: environment.PORT ? integerOr(environment.PORT, 8787, problems) : 8787,
     dataDir: dataDirOf(environment),
-    publicDir: environment.PUBLIC_DIR || '/instagram',
+    publicDir: environment.PUBLIC_DIR || defaultPublicDir(),
     publicBaseUrl: v.publicBaseUrl ?? '',
     timeZone: v.timeZone ?? null,
     web: { username, passwordHash, defaultLogin: passwordHash === null },
@@ -277,6 +277,12 @@ export function loadConfig(environment = process.env) {
     problems,
     fileBroken,
   };
+}
+
+// The public folder is mounted at /public. Versions 0.1.1 to 0.2.2 used /instagram: a container
+// that still mounts it there keeps working.
+export function defaultPublicDir(exists = existsSync) {
+  return !exists('/public') && exists('/instagram') ? '/instagram' : '/public';
 }
 
 function integerOr(value, fallback, problems) {
