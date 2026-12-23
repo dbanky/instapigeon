@@ -96,6 +96,12 @@ to see `published` or `failed`.
 
 Deleting removes the post and its stored media. Nothing is removed from Instagram.
 
+### `GET /api/activity`
+
+What the service is doing while it publishes, step by step: `{ "busy": true, "last": 14, "lines":
+[{ "n": 14, "at": "…", "level": "info", "text": "…" }] }`. With `?after=14` only newer lines come. Kept in
+memory only.
+
 ### `GET /api/status`
 
 Version, current time and time zone, whether Instagram and the public folder answer, the settings.

@@ -97,6 +97,12 @@ test('the whole way: create, upload, schedule, change, publish now, history with
     assert.equal((await call('POST', `/api/posts/${id}/${kind}/publish`)).status, 202);
     for (let i = 0; i < 100 && store.get(id).parts.find((p) => p.kind === kind).status !== 'published'; i++) await new Promise((r) => setTimeout(r, 10));
   }
+  const log = (await json('GET', '/api/activity')).data;
+  assert.equal(log.busy, false);
+  assert.ok(log.lines.some((l) => l.text.startsWith('Tide story · carousel: starting')));
+  assert.ok(log.lines.some((l) => l.level === 'ok' && l.text.startsWith('published in')));
+  assert.deepEqual((await json('GET', `/api/activity?after=${log.last}`)).data.lines, []);
+  assert.equal((await call('GET', '/api/activity', { token: null })).status, 401);
   const done = (await json('GET', `/api/posts/${id}`)).data;
   assert.equal(done.state, 'done');
   assert.deepEqual(done.parts.map((p) => p.status), ['published', 'published', 'scheduled']);

@@ -53,8 +53,16 @@
 
   <div class="legend" id="legend" aria-hidden="true"></div>
 
-  <details class="panel" id="historyPanel">
-    <summary>History <span id="historyCount" class="muted"></span></summary>
+  <section class="panel activity" id="activity" hidden aria-labelledby="activityTitle">
+    <div class="dialog-head">
+      <h2 id="activityTitle">Posting now</h2>
+      <button type="button" class="icon-button" id="activityClose" aria-label="Hide"></button>
+    </div>
+    <ol id="activityLines" class="log" aria-live="polite"></ol>
+  </section>
+
+  <section class="panel" id="historyPanel" aria-labelledby="historyTitle">
+    <h2 id="historyTitle">History <span id="historyCount" class="muted"></span></h2>
     <div class="scroll">
       <table>
         <thead><tr><th>Published</th><th>What</th><th>Post</th><th>Link</th></tr></thead>
@@ -62,7 +70,7 @@
       </table>
     </div>
     <p class="muted small">Published posts keep their text and link here. Their pictures and videos are deleted from the service.</p>
-  </details>
+  </section>
 </main>
 
 <dialog id="postDialog" aria-labelledby="postTitleLabel">

@@ -74,6 +74,7 @@ let posts = [];
 let status = null;
 let shown = null;        // { year, month } of the calendar, month 0-11
 let openId = null;       // the post in the dialog
+let postEdited = false;  // something in that dialog was changed and not saved yet
 
 async function refresh({ fresh = false } = {}) {
   const [postData, statusData] = await Promise.all([api('GET', '/api/posts'), api('GET', `/api/status${fresh ? '?fresh=1' : ''}`)]);
@@ -85,7 +86,9 @@ async function refresh({ fresh = false } = {}) {
   renderCalendar();
   renderAttention();
   renderHistory();
-  if (openId && $('postDialog').open && !document.activeElement?.closest?.('#postDialog input, #postDialog textarea')) {
+  // The open dialog follows the service (a part turns "published"), but never while it holds changes
+  // that are not saved yet: those would be lost.
+  if (openId && $('postDialog').open && !postEdited) {
     const post = posts.find((p) => p.id === openId);
     if (post) fillPost(post);
   }
@@ -188,7 +191,7 @@ function renderHistory() {
   $('historyCount').textContent = rows.length ? `· ${rows.length}` : '· nothing yet';
   $('historyRows').replaceChildren(...rows.map(({ post, part }) => el('tr', {},
     el('td', {}, niceMoment(part.publishedAt)),
-    el('td', {}, kindLabel(part)),
+    el('td', { class: 'kind', title: kindLabel(part), 'aria-label': kindLabel(part) }, icon(part.kind)),
     el('td', { class: 'wide' }, post.title),
     el('td', {}, part.link ? el('a', { href: part.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : '—'))));
 }
@@ -220,6 +223,7 @@ function partRow(post, part) {
 }
 
 function fillPost(post) {
+  postEdited = false;
   const done = post.state === 'done';
   $('postTitle').value = post.title;
   $('postCaption').value = post.caption;
@@ -249,6 +253,8 @@ function setMessage(id, text, bad = false) {
   $(id).className = `message${bad ? ' bad' : ''}`;
 }
 
+for (const type of ['input', 'change']) $('postForm').addEventListener(type, () => { postEdited = true; });
+
 async function savePost() {
   const post = posts.find((p) => p.id === openId);
   const changes = {};
@@ -264,6 +270,7 @@ async function savePost() {
     if (Object.keys(change).length) changes[part.kind] = change;
   }
   if (Object.keys(changes).length) await api('PATCH', `/api/posts/${post.id}`, changes);
+  postEdited = false;
 }
 
 async function postNow(post, part) {
@@ -363,6 +370,11 @@ function fillSettings() {
   showCurrentPassword();
   $('settingsProblems').replaceChildren(...config.problems.map((text) => el('li', {}, text)));
   $('settingsProblems').hidden = !config.problems.length;
+  showConnections();
+}
+
+// The lines at the bottom of Settings that say how the connections are. Touches no field.
+function showConnections() {
   const line = (text) => el('p', {}, text);
   $('settingsInfo').replaceChildren(
     line(status.account?.ok ? `Instagram: connected as @${status.account.username}.` : `Instagram: ${status.account?.detail ?? 'not connected'}`),
@@ -393,7 +405,7 @@ $('settingsButton').addEventListener('click', openSettings);
 $('setupOpen').addEventListener('click', openSettings);
 $('settingsCheck').addEventListener('click', async () => {
   setMessage('settingsMessage', 'Checking…');
-  try { await refresh({ fresh: true }); fillSettings(); setMessage('settingsMessage', 'Checked.'); } catch (error) { setMessage('settingsMessage', error.message, true); }
+  try { await refresh({ fresh: true }); showConnections(); setMessage('settingsMessage', 'Checked.'); } catch (error) { setMessage('settingsMessage', error.message, true); }
 });
 $('settingsForm').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -457,6 +469,44 @@ $('themeButton').addEventListener('click', () => {
 });
 $('signoutButton').addEventListener('click', async () => { await api('POST', '/api/signout'); location.href = '/signin.html'; });
 
+// --- what is being posted right now ----------------------------------------------------------
+
+// While something is being published, its steps are shown between the calendar and the history,
+// as they happen. The panel stays a few minutes after the last step, then goes away by itself.
+const ACTIVITY_STAYS_MS = 3 * 60_000;
+const activity = { last: 0, lines: [], busy: false, hiddenUpTo: 0 };
+const clock = (iso) => new Date(iso).toLocaleTimeString('sv-SE', { timeZone: status?.timeZone, hourCycle: 'h23' });
+
+function renderActivity() {
+  const fresh = activity.lines.filter((line) => line.n > activity.hiddenUpTo
+    && (activity.busy || Date.now() - new Date(activity.lines.at(-1).at).getTime() < ACTIVITY_STAYS_MS));
+  $('activity').hidden = !fresh.length;
+  if (!fresh.length) return;
+  $('activityTitle').textContent = activity.busy ? 'Posting now' : 'Just posted';
+  const list = $('activityLines');
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
+  list.replaceChildren(...fresh.map((line) => el('li', { class: line.level }, el('time', {}, clock(line.at)), el('span', {}, line.text))));
+  if (atEnd) list.scrollTop = list.scrollHeight;
+}
+
+async function pollActivity() {
+  let delay = 5000;
+  try {
+    const data = await api('GET', `/api/activity?after=${activity.last}`);
+    const wasBusy = activity.busy;
+    if (data.last < activity.last) activity.lines = [];   // the service was restarted
+    activity.lines = [...activity.lines, ...data.lines].slice(-300);
+    activity.last = data.last;
+    activity.busy = data.busy;
+    if (status) renderActivity();
+    if (data.lines.length || wasBusy !== data.busy) refresh().catch(() => {});   // the calendar follows
+    if (data.busy) delay = 1500;
+  } catch { /* the service is restarting, or signed out */ }
+  setTimeout(pollActivity, delay);
+}
+$('activityClose').append(icon('close'));
+$('activityClose').addEventListener('click', () => { activity.hiddenUpTo = activity.last; renderActivity(); });
+
 renderLegend();
-refresh().catch((error) => setPill($('accountPill'), 'bad', 'The service does not answer', error.message));
+refresh().then(pollActivity).catch((error) => setPill($('accountPill'), 'bad', 'The service does not answer', error.message));
 setInterval(() => refresh().catch(() => {}), 30_000);

@@ -187,6 +187,8 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
     const method = req.method;
     let m;
 
+    if (path === '/api/activity' && method === 'GET') return send(res, 200, publisher.activity(Number(query.get('after')) || 0));
+
     if (path === '/api/status' && method === 'GET') return send(res, 200, await status(query.get('fresh') === '1'));
 
     if (path === '/api/config' && method === 'PUT') return changeConfig(req, res, address, secure);

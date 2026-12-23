@@ -132,3 +132,30 @@ test('the public folder: only our own folders are ever removed', async () => {
   assert.deepEqual(readdirSync(publicDir).sort(), ['family-photos', 'index.html']);
   assert.ok(!existsSync(join(publicDir, folder)));
 });
+
+test('every step of a posting is noted for the page, in order, without anything secret', async () => {
+  const w = world();
+  assert.deepEqual(w.publisher.activity(), { busy: false, last: 0, lines: [] });
+  await w.publisher.tick();
+  const { busy, last, lines } = w.publisher.activity();
+  assert.equal(busy, false);
+  assert.equal(last, lines.length);
+  const text = lines.map((l) => l.text);
+  assert.match(text[0], /^Tide · carousel: starting \(planned for 2026-12-22 18:00\)$/);
+  assert.match(text[1], /^copied 2 files to the public folder: https:\/\/media\.test\/ig\/instapigeon-[a-f0-9]{32}\/$/);
+  assert.equal(text[2], 'asking Instagram to fetch picture 1 of 2: 01.jpg');
+  assert.ok(text.some((t) => /^Instagram, picture pic1: FINISHED after 0 s$/.test(t)));
+  assert.ok(text.includes('putting the 2 pictures together as a carousel'));
+  assert.ok(text.some((t) => /^telling Instagram to publish car3$/.test(t)));
+  assert.ok(text.some((t) => /^published in 0 s: https:\/\/instagram\.test\/media-of-car3$/.test(t)));
+  assert.equal(text.at(-1), 'removed the copy from the public folder');
+  assert.deepEqual(lines.map((l) => l.n), lines.map((_, i) => i + 1));
+  assert.deepEqual(w.publisher.activity(last).lines, [], 'only what is new is sent again');
+  assert.equal(w.publisher.activity(last - 2).lines.length, 2);
+
+  const failing = world({ instagram: fakeInstagram({ fail: { carousel: new InstagramError('The caption is too long.') } }) });
+  await failing.publisher.tick();
+  const bad = failing.publisher.activity().lines;
+  assert.ok(bad.some((l) => l.level === 'bad' && l.text === 'FAILED: The caption is too long.'));
+  assert.equal(bad.at(-1).text, 'removed the copy from the public folder');
+});

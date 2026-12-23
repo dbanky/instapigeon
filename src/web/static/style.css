@@ -173,3 +173,17 @@ label .muted { font-weight: 400; }
 input:disabled { opacity: 0.6; cursor: not-allowed; }
 .notice.setup { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 ul.error-text { margin: 0; padding-left: 18px; }
+
+/* history and the live posting log */
+#historyPanel { display: grid; gap: 10px; }
+td.kind { width: 1%; color: var(--text-2); }
+td.kind svg { width: 18px; height: 18px; display: block; }
+.activity { display: grid; gap: 10px; border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.log { list-style: none; margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
+  font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.log li { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
+.log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log span { overflow-wrap: anywhere; }
+.log li.start span { font-weight: 600; }
+.log li.ok span { color: var(--ok); font-weight: 600; }
+.log li.bad span { color: var(--failed); font-weight: 600; }

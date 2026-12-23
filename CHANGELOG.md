@@ -7,6 +7,24 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### Added
+
+- **Live posting log.** While something is being published, its steps are shown as they happen,
+  between the calendar and the history; the panel goes away a few minutes later.
+
+### Changed
+
+- The history is always visible, and shows the kind of post as an icon.
+- The calendar is checked once a minute, at the start of the minute, instead of every 30 seconds.
+
+### Fixed
+
+- A date, time or switch changed in the post dialog was reset when the page refreshed itself in the
+  background. Unsaved changes now stay until you save or close the dialog.
+- *Check connections again* no longer empties what was typed into Settings.
+
 ## [0.2.1] - 2026-12-23
 
 ### Changed

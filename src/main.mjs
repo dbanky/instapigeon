@@ -49,18 +49,23 @@ const greet = () => {
 greet();
 runtime.onChange(greet);
 
-// Look twice a minute whether something is due. Until the service is set up, due parts wait.
+// Look once a minute whether something is due, just after the minute begins, so that a part set for
+// 17:00 goes out at 17:00 and not up to a minute later. Until the service is set up, due parts wait.
 const tick = () => {
   if (!runtime.ready()) return;
   publisher.tick().catch((error) => log(`publishing failed unexpectedly: ${error.message}`));
 };
-const timer = setInterval(tick, 30_000);
+let timer;
+const waitForNextMinute = () => {
+  timer = setTimeout(() => { tick(); waitForNextMinute(); }, 60_000 - (Date.now() % 60_000) + 1000);
+};
+waitForNextMinute();
 tick();
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.on(signal, () => {
     log(`${signal}: stopping`);
-    clearInterval(timer);
+    clearTimeout(timer);
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   });
