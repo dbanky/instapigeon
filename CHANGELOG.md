@@ -7,6 +7,12 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-23
+
+### Fixed
+
+- Bug fixes.
+
 ## [0.2.3] - 2026-12-23
 
 ### Changed
