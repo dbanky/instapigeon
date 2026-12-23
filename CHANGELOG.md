@@ -13,7 +13,10 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 - **The public folder is mounted at `/public` again.** A container that still mounts it at
   `/instagram` (versions 0.1.1 to 0.2.2) keeps working without a change.
-- The screenshots and examples in the documentation use invented posts and placeholder pictures.
+
+### Fixed
+
+- Bug fixes.
 
 ## [0.2.2] - 2026-12-23
 
