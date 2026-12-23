@@ -7,6 +7,27 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- The bottom of the page shows the version that is running, whether a newer one is out, and links
+  to the project. `"checkForUpdates": false` in `config.json` turns the check off.
+
+### Changed
+
+- **History** is a list instead of a table: an icon says what was published, the title opens the
+  post's text, and "Open" leads to Instagram.
+- A published entry on the calendar keeps its carousel, Reel or Story icon; a tick at its end says
+  that it is published.
+- **Phones:** the header fits on two lines, buttons and calendar entries are larger, text fields no
+  longer make the phone zoom in, and "Post now" sits next to the name of each part.
+- The buttons of a dialog stay in sight while its content scrolls.
+
+### Fixed
+
+- Empty fields were outlined in red before anything was typed.
+
 ## [0.2.4] - 2026-12-23
 
 ### Fixed

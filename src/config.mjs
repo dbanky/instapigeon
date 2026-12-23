@@ -27,6 +27,7 @@ const SETTINGS = {
   lateLimitHours: 'LATE_LIMIT_HOURS',
   maxUploadMb: 'MAX_UPLOAD_MB',
   instagramApiBase: 'INSTAGRAM_API_BASE',
+  checkForUpdates: 'CHECK_FOR_UPDATES',
 };
 // Settings that get a placeholder in config.json when they are not in it.
 const PLACEHOLDERS = ['webPassword', 'instagramToken', 'instagramUserId', 'publicBaseUrl'];
@@ -46,6 +47,7 @@ const DOC = {
   lateLimitHours: ['How many hours late a part may still be posted.', '12'],
   maxUploadMb: ['Largest file that can be uploaded, in MB.', '1024'],
   instagramApiBase: ['Only to override where the Instagram API is reached.', '"https://graph.facebook.com/v23.0"'],
+  checkForUpdates: ['false: the service does not ask GitHub whether a newer version is out.', 'false'],
 };
 const entry = (key, value = '') => {
   const [what, example] = DOC[key];
@@ -133,6 +135,7 @@ const CHECKS = {
   lateLimitHours: (v) => integer('lateLimitHours', v, 1, 168),
   maxUploadMb: (v) => integer('maxUploadMb', v, 1, 4096),
   instagramApiBase: (v) => httpUrl('instagramApiBase', v),
+  checkForUpdates: (v) => { if (!/^(true|false)$/.test(v)) throw new ConfigError('checkForUpdates must be true or false.'); return v === 'true'; },
 };
 
 const dataDirOf = (env) => env.DATA_DIR || '/data';
@@ -243,7 +246,7 @@ export function loadConfig(environment = process.env) {
     try {
       // JSON rounds a number this long, which would point to somebody else's account.
       if (key === 'instagramUserId' && typeof raw !== 'string') throw new ConfigError('instagramUserId must be in quotes: "instagramUserId": "1784..."');
-      if (typeof raw !== 'string' && typeof raw !== 'number') throw new ConfigError(`${key} must be a text or a number.`);
+      if (!['string', 'number', 'boolean'].includes(typeof raw)) throw new ConfigError(`${key} must be a text, a number, or true / false.`);
       v[key] = CHECKS[key](String(raw).trim());
       if (fromEnv) locked.push(key);
     } catch (error) { problems.push(error.message); }
@@ -273,6 +276,7 @@ export function loadConfig(environment = process.env) {
     maxUploadBytes: (v.maxUploadMb ?? 1024) * 1024 * 1024,
     // A part that is this many hours late (the service was off) is not posted, but marked "missed".
     lateLimitHours: v.lateLimitHours ?? 12,
+    checkForUpdates: v.checkForUpdates ?? true,
     locked,
     problems,
     fileBroken,

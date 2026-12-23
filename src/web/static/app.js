@@ -24,6 +24,9 @@ const ICONS = {
   reel: '<rect x="2" y="2" width="12" height="12" rx="3"/><path d="M6.7 5.6v4.8l4-2.4z" fill="currentColor"/>',
   story: '<circle cx="8" cy="8" r="6" stroke-dasharray="2.6 1.6"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/>',
   published: '<path d="M3 8.5l3.2 3.2L13 5"/>',
+  update: '<path d="M8 12.5V3.5M4.5 7L8 3.5 11.5 7"/><path d="M3 13.5h10"/>',
+  code: '<path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/>',
+  external: '<path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3h3.5v3.5M13 3L7.5 8.5"/>',
   failed: '<path d="M8 3v6"/><circle cx="8" cy="12.3" r="0.6" fill="currentColor"/>',
   publishing: '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
@@ -82,6 +85,7 @@ async function refresh({ fresh = false } = {}) {
   status = statusData;
   if (!shown) shown = { year: Number(status.now.slice(0, 4)), month: Number(status.now.slice(5, 7)) - 1 };
   renderHeader();
+  renderFooter();
   renderSetup();
   renderCalendar();
   renderAttention();
@@ -115,6 +119,26 @@ function renderHeader() {
   setPill($('folderPill'), kind, !status.setup.publicFolder ? 'Public folder not set up' : publicFolder.ok === false ? 'Public folder problem' : 'Public folder', publicFolder.detail);
 }
 
+// --- footer ----------------------------------------------------------------------------------
+
+// The project, the version that is running, and whether a newer one is out.
+function renderFooter() {
+  const update = status.update;
+  const project = update?.project ?? 'https://github.com/dbanky/instapigeon';
+  const link = (href, ...children) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, ...children);
+  let state;
+  if (!update || !update.enabled) state = el('span', {}, 'Update check off');
+  else if (update.newer) state = el('a', { class: 'foot-update', href: update.newer.url, target: '_blank', rel: 'noopener noreferrer' }, icon('update'), `${update.newer.version} is available`);
+  else if (update.checked) state = el('span', { class: 'foot-ok' }, icon('published'), 'Latest version');
+  else if (update.error) state = el('span', { title: update.error }, 'Could not check for updates');
+  else state = el('span', {}, 'Checking for updates…');
+  $('footer').replaceChildren(
+    el('span', {}, 'Instapigeon ', el('strong', {}, status.version)),
+    state,
+    link(project, icon('code'), 'GitHub'),
+    link(`${project}/issues`, 'Report a problem'));
+}
+
 // --- calendar --------------------------------------------------------------------------------
 
 function partsByDay() {
@@ -132,12 +156,13 @@ function partsByDay() {
 
 function chip({ post, part }) {
   const state = stateOf(part);
-  const mark = state === 'published' || state === 'failed' || state === 'publishing' ? state : part.kind;
+  // The icon always says what it is; a second mark at the end says what happened to it.
+  const mark = state === 'published' || state === 'failed' || state === 'publishing' ? el('span', { class: 'mark' }, icon(state)) : null;
   return el('button', {
     type: 'button', class: `chip ${state}`, title: `${kindLabel(part)} · ${STATE_NAME[state]} · ${post.title}`,
     'aria-label': `${part.when.slice(11)} ${kindLabel(part)}, ${STATE_NAME[state]}: ${post.title}`,
     on: { click: () => openPost(post.id) },
-  }, icon(mark), el('span', { class: 'time' }, part.when.slice(11)), el('span', { class: 'title' }, post.title));
+  }, icon(part.kind), el('span', { class: 'time' }, part.when.slice(11)), el('span', { class: 'title' }, post.title), mark);
 }
 
 function renderCalendar() {
@@ -188,12 +213,18 @@ function renderHistory() {
   const rows = [];
   for (const post of posts) for (const part of post.parts) if (part.status === 'published') rows.push({ post, part });
   rows.sort((a, b) => (b.part.publishedAt ?? '').localeCompare(a.part.publishedAt ?? ''));
-  $('historyCount').textContent = rows.length ? `· ${rows.length}` : '· nothing yet';
-  $('historyRows').replaceChildren(...rows.map(({ post, part }) => el('tr', {},
-    el('td', {}, niceMoment(part.publishedAt)),
-    el('td', { class: 'kind', title: kindLabel(part), 'aria-label': kindLabel(part) }, icon(part.kind)),
-    el('td', { class: 'wide' }, post.title),
-    el('td', {}, part.link ? el('a', { href: part.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : '—'))));
+  $('historyCount').textContent = rows.length ? `· ${rows.length}` : '';
+  $('historyNote').textContent = rows.length
+    ? 'Published posts keep their text and link here. Their pictures and videos are deleted from the service.'
+    : 'Nothing has been published yet. Every carousel, Reel and Story appears here once it is on Instagram.';
+  // One line each: what it was (icon), which post (opens its text), when, and the way to Instagram.
+  $('historyRows').replaceChildren(...rows.map(({ post, part }) => el('li', {},
+    el('span', { class: 'kind', role: 'img', title: kindLabel(part), 'aria-label': kindLabel(part) }, icon(part.kind)),
+    el('button', { type: 'button', class: 'history-title', title: 'Show the text of this post', on: { click: () => openPost(post.id) } }, post.title),
+    el('time', { datetime: part.publishedAt }, niceMoment(part.publishedAt)),
+    part.link
+      ? el('a', { class: 'history-link', href: part.link, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open the ${kindLabel(part)} of “${post.title}” on Instagram` }, 'Open', icon('external'))
+      : el('span', { class: 'history-link muted' }, 'no link'))));
 }
 
 // --- the post dialog -------------------------------------------------------------------------
@@ -379,8 +410,7 @@ function showConnections() {
   $('settingsInfo').replaceChildren(
     line(status.account?.ok ? `Instagram: connected as @${status.account.username}.` : `Instagram: ${status.account?.detail ?? 'not connected'}`),
     line(`Public folder: ${status.publicFolder.detail}`),
-    line(`A part that is more than ${status.lateLimitHours} hours late is not posted, but marked as missed.`),
-    line(`Version ${status.version}`));
+    line(`A part that is more than ${status.lateLimitHours} hours late is not posted, but marked as missed.`));
 }
 
 // The current password is asked for only when the login is being changed.

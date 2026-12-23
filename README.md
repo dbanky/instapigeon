@@ -144,6 +144,7 @@ the log say which one.
 | `timeZone` | container's | Time zone of the calendar, e.g. `Europe/Budapest`. |
 | `lateLimitHours` | `12` | How late a part may still be posted. File only. |
 | `maxUploadMb` | `1024` | Largest file that can be uploaded. File only. |
+| `checkForUpdates` | `true` | The page says at the bottom whether a newer version is out; for that the service asks GitHub a few times a day. `false` turns it off. File only. |
 | `instagramApiBase` | by token | Tokens starting with `IG` use `graph.instagram.com`, all others `graph.facebook.com`. File only. |
 
 **Forgot the password?** Delete the `webPasswordHash` line from `config.json` and restart: the
@@ -151,7 +152,7 @@ default login is back. Or type a new password into `webPassword`.
 
 Each setting can also be an environment variable, which then wins over the file and cannot be changed
 on the page: `WEB_USERNAME`, `WEB_PASSWORD`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID`,
-`PUBLIC_BASE_URL`, `TZ`, `LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as
+`PUBLIC_BASE_URL`, `TZ`, `LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`, `CHECK_FOR_UPDATES`. Only as
 environment variables: `PORT` (`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/public`).
 
 The usual posting time, and how many hours after its carousel a Reel follows (2 by default), are set

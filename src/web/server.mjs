@@ -66,7 +66,7 @@ function looksLike(path, type) {
 }
 
 // `applyConfig(changes)` checks and saves changed settings and puts them in force (see ../runtime.mjs).
-export function createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig, version, log = console.log }) {
+export function createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig, updates, version, log = console.log }) {
   const guard = createGuard();
   const cache = { account: null, folder: null, at: 0 };
 
@@ -91,6 +91,8 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       settings: store.settings(),
       lateLimitHours: config.lateLimitHours,
       apiToken: Boolean(config.apiToken),
+      // Is a newer version out? { project, enabled, checked, newer: { version, url } | null, error }
+      update: updates?.status() ?? null,
       // What still has to be done before the service can post, and before it is safe.
       setup: {
         defaultLogin: Boolean(config.web?.defaultLogin),

@@ -12,9 +12,11 @@
 <body>
 <header class="top">
   <div class="brand"><img class="brand-mark" src="logo.svg" alt="" width="30" height="30"><h1>Instapigeon</h1></div>
-  <div class="top-actions">
+  <div class="top-status">
     <span id="accountPill" class="pill" aria-live="polite"><span class="dot"></span>Connecting…</span>
     <span id="folderPill" class="pill" aria-live="polite" hidden></span>
+  </div>
+  <div class="top-actions">
     <button type="button" class="icon-button" id="settingsButton" aria-label="Settings" title="Settings"></button>
     <button type="button" class="icon-button" id="themeButton" aria-label="Light or dark" title="Light or dark"></button>
     <button type="button" class="icon-button" id="signoutButton" aria-label="Sign out" title="Sign out"></button>
@@ -35,7 +37,7 @@
 
   <section aria-labelledby="monthTitle">
     <div class="toolbar">
-      <div class="row">
+      <div class="row month-nav">
         <button type="button" class="icon-button" id="previous" aria-label="Previous month"></button>
         <h2 class="month-title" id="monthTitle"></h2>
         <button type="button" class="icon-button" id="next" aria-label="Next month"></button>
@@ -63,15 +65,12 @@
 
   <section class="panel" id="historyPanel" aria-labelledby="historyTitle">
     <h2 id="historyTitle">History <span id="historyCount" class="muted"></span></h2>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>Published</th><th>What</th><th>Post</th><th>Link</th></tr></thead>
-        <tbody id="historyRows"></tbody>
-      </table>
-    </div>
-    <p class="muted small">Published posts keep their text and link here. Their pictures and videos are deleted from the service.</p>
+    <ul class="history" id="historyRows"></ul>
+    <p class="muted small" id="historyNote">Published posts keep their text and link here. Their pictures and videos are deleted from the service.</p>
   </section>
 </main>
+
+<footer class="foot" id="footer"></footer>
 
 <dialog id="postDialog" aria-labelledby="postTitleLabel">
   <form class="dialog-body" id="postForm" method="dialog">

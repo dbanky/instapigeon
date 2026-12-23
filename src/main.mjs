@@ -7,6 +7,7 @@ import { createPublisher } from './publisher.mjs';
 import { createRuntime } from './runtime.mjs';
 import { createStore } from './store.mjs';
 import { timeZone } from './time.mjs';
+import { createUpdateCheck } from './updates.mjs';
 import { createWebServer } from './web/server.mjs';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -36,7 +37,10 @@ if (interrupted) log(`${interrupted} part(s) were being published when the servi
 const swept = publicFiles.sweep(0);
 if (swept) log(`removed ${swept} leftover folder(s) from the public folder`);
 
-const server = createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig: runtime.apply, version, log });
+const updates = createUpdateCheck({ current: version, enabled: config.checkForUpdates, log });
+updates.start();
+
+const server = createWebServer({ config, store, publisher, instagram, publicFiles, auth, applyConfig: runtime.apply, updates, version, log });
 server.listen(config.port, () => log(`web page and API on port ${config.port}`));
 
 const greet = () => {
