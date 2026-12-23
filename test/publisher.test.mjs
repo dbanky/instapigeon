@@ -15,7 +15,7 @@ const planned = new Date(2026, 11, 22, 12, 0);
 function world({ instagram = fakeInstagram(), clock = new Date(2026, 11, 22, 18, 0), names = ['01.jpg', '02.jpg', 'reel.mp4'] } = {}) {
   const dirs = folders();
   const store = createStore(dirs.dataDir);
-  const post = newPost({ title: 'Tide', caption: 'Caption', alt: { '01.jpg': 'Alt one' } });
+  const post = newPost({ title: 'Sample post', caption: 'Caption', alt: { '01.jpg': 'Alt one' } });
   for (const name of names) addFile(post, name, 10);
   schedulePost(post, {}, { settings, now: planned });
   store.add(post);
@@ -141,7 +141,7 @@ test('every step of a posting is noted for the page, in order, without anything 
   assert.equal(busy, false);
   assert.equal(last, lines.length);
   const text = lines.map((l) => l.text);
-  assert.match(text[0], /^Tide · carousel: starting \(planned for 2026-12-22 18:00\)$/);
+  assert.match(text[0], /^Sample post · carousel: starting \(planned for 2026-12-22 18:00\)$/);
   assert.match(text[1], /^copied 2 files to the public folder: https:\/\/media\.test\/ig\/instapigeon-[a-f0-9]{32}\/$/);
   assert.equal(text[2], 'asking Instagram to fetch picture 1 of 2: 01.jpg');
   assert.ok(text.some((t) => /^Instagram, picture pic1: FINISHED after 0 s$/.test(t)));

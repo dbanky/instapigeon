@@ -23,10 +23,10 @@ const client = (answers) => {
 
 test('a carousel picture, the carousel, and publishing send the right fields', async () => {
   const { instagram, calls } = client([{ body: { id: 'c1' } }, { body: { id: 'car' } }, { body: { id: 'm1' } }]);
-  assert.equal(await instagram.picture({ url: 'https://x/1.jpg', alt: 'A tower', inCarousel: true }), 'c1');
+  assert.equal(await instagram.picture({ url: 'https://x/1.jpg', alt: 'A red bicycle', inCarousel: true }), 'c1');
   assert.equal(await instagram.carousel({ children: ['c1', 'c2'], caption: 'Hello' }), 'car');
   assert.equal(await instagram.publish('car'), 'm1');
-  assert.deepEqual(calls[0], { url: 'https://graph.test/v1/111/media', method: 'POST', body: { image_url: 'https://x/1.jpg', alt_text: 'A tower', is_carousel_item: 'true', access_token: TOKEN } });
+  assert.deepEqual(calls[0], { url: 'https://graph.test/v1/111/media', method: 'POST', body: { image_url: 'https://x/1.jpg', alt_text: 'A red bicycle', is_carousel_item: 'true', access_token: TOKEN } });
   assert.deepEqual(calls[1].body, { media_type: 'CAROUSEL', children: 'c1,c2', caption: 'Hello', access_token: TOKEN });
   assert.deepEqual(calls[2], { url: 'https://graph.test/v1/111/media_publish', method: 'POST', body: { creation_id: 'car', access_token: TOKEN } });
 });

@@ -6,7 +6,7 @@ const settings = { time: '18:00', reelOffsetHours: 24 };
 const noon = new Date(2026, 11, 22, 12, 0);   // 22 December 2026, 12:00 local
 
 function draft({ pictures = 3, video = true } = {}) {
-  const post = newPost({ title: 'Tide', caption: 'A caption', alt: { '01.jpg': 'The island at low tide' } });
+  const post = newPost({ title: 'Sample post', caption: 'A caption', alt: { '01.jpg': 'A red bicycle' } });
   for (let i = 1; i <= pictures; i++) addFile(post, `${String(i).padStart(2, '0')}.jpg`, 1000);
   if (video) addFile(post, 'reel.mp4', 5000);
   return post;

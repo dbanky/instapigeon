@@ -71,7 +71,7 @@ test('password guessing is slowed down', () => {
 });
 
 test('the whole way: create, upload, schedule, change, publish now, history without media', async () => {
-  const created = await json('POST', '/api/posts', { body: { title: 'Tide', caption: 'A caption', alt: { '01.jpg': 'Low tide' } } });
+  const created = await json('POST', '/api/posts', { body: { title: 'Sample post', caption: 'A caption', alt: { '01.jpg': 'A red bicycle' } } });
   assert.equal(created.status, 201);
   const id = created.data.id;
 
@@ -84,8 +84,8 @@ test('the whole way: create, upload, schedule, change, publish now, history with
   assert.equal(scheduled.status, 200);
   assert.deepEqual(scheduled.data.parts.map((p) => [p.kind, p.when]), [['carousel', `${day}T18:00`], ['reel', `${day}T20:00`], ['story', `${day}T20:00`]]);
 
-  const changed = await json('PATCH', `/api/posts/${id}`, { body: { title: 'Tide story', story: { enabled: false }, reel: { when: `${addDays(day, 2)}T09:00` } } });
-  assert.equal(changed.data.title, 'Tide story');
+  const changed = await json('PATCH', `/api/posts/${id}`, { body: { title: 'Sample post, renamed', story: { enabled: false }, reel: { when: `${addDays(day, 2)}T09:00` } } });
+  assert.equal(changed.data.title, 'Sample post, renamed');
   assert.equal(changed.data.parts[2].enabled, false);
   assert.equal(changed.data.parts[1].when, `${addDays(day, 2)}T09:00`);
 
@@ -99,7 +99,7 @@ test('the whole way: create, upload, schedule, change, publish now, history with
   }
   const log = (await json('GET', '/api/activity')).data;
   assert.equal(log.busy, false);
-  assert.ok(log.lines.some((l) => l.text.startsWith('Tide story · carousel: starting')));
+  assert.ok(log.lines.some((l) => l.text.startsWith('Sample post, renamed · carousel: starting')));
   assert.ok(log.lines.some((l) => l.level === 'ok' && l.text.startsWith('published in')));
   assert.deepEqual((await json('GET', `/api/activity?after=${log.last}`)).data.lines, []);
   assert.equal((await call('GET', '/api/activity', { token: null })).status, 401);

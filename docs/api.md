@@ -16,7 +16,7 @@ passwords). Times are local wall-clock times in the service's time zone (`timeZo
 ```json
 {
   "id": "621277e3e342",
-  "title": "Eiffel Tower radio",
+  "title": "Autumn menu",
   "caption": "The text under the post …",
   "state": "scheduled",
   "files": [{ "name": "01.jpg", "type": "image", "size": 412345, "alt": "…" },
@@ -38,7 +38,7 @@ A part's `status` is `scheduled`, `publishing`, `published` (with `publishedAt` 
 ### `POST /api/posts` → 201
 
 ```json
-{ "title": "Eiffel Tower radio", "caption": "…", "alt": { "01.jpg": "Description of the picture" } }
+{ "title": "Autumn menu", "caption": "…", "alt": { "01.jpg": "Description of the picture" } }
 ```
 
 All fields are optional. `alt` gives pictures their alternative text by file name.
