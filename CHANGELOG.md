@@ -7,6 +7,20 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+### Changed
+
+- **The posting log is written in plain words**, without Instagram's ids and state codes. A wait is
+  one line that counts up instead of a new line every few seconds, and the finished line links to
+  the post on Instagram.
+- The posting log stays on the page as a section that opens and closes with its heading. It opens
+  by itself when a posting starts.
+
+### Fixed
+
+- The mark of a part that is being published now turns; it used to stand still.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

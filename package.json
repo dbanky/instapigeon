@@ -1,6 +1,6 @@
 {
   "name": "instapigeon",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "description": "A small self-hosted service that posts carousels, Reels and Stories to one Instagram account at the time you set.",

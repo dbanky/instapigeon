@@ -139,23 +139,34 @@ test('every step of a posting is noted for the page, in order, without anything 
   await w.publisher.tick();
   const { busy, last, lines } = w.publisher.activity();
   assert.equal(busy, false);
-  assert.equal(last, lines.length);
+  assert.equal(last, lines.at(-1).n);
   const text = lines.map((l) => l.text);
-  assert.match(text[0], /^Sample post · carousel: starting \(planned for 2026-12-22 18:00\)$/);
-  assert.match(text[1], /^copied 2 files to the public folder: https:\/\/media\.test\/ig\/instapigeon-[a-f0-9]{32}\/$/);
-  assert.equal(text[2], 'asking Instagram to fetch picture 1 of 2: 01.jpg');
-  assert.ok(text.some((t) => /^Instagram, picture pic1: FINISHED after 0 s$/.test(t)));
-  assert.ok(text.includes('putting the 2 pictures together as a carousel'));
-  assert.ok(text.some((t) => /^telling Instagram to publish car3$/.test(t)));
-  assert.ok(text.some((t) => /^published in 0 s: https:\/\/instagram\.test\/media-of-car3$/.test(t)));
-  assert.equal(text.at(-1), 'removed the copy from the public folder');
-  assert.deepEqual(lines.map((l) => l.n), lines.map((_, i) => i + 1));
+  assert.equal(text[0], 'Posting the carousel of “Sample post”');
+  assert.equal(text[1], 'Copied 2 files to the public folder, where Instagram can fetch them');
+  assert.equal(text[2], 'Sending picture 1 of 2 to Instagram');
+  assert.ok(text.includes('Instagram has picture 1 of 2 ready'));
+  assert.ok(text.every((t) => !/pic1|car3|FINISHED|IN_PROGRESS/.test(t)), 'no Instagram ids or state codes');
+  assert.ok(text.includes('Putting the 2 pictures together as one carousel'));
+  assert.ok(text.includes('Publishing the carousel on Instagram'));
+  const done = lines.find((l) => l.level === 'ok');
+  assert.equal(done.text, 'The carousel is published. It took 0 s.');
+  assert.equal(done.link, 'https://instagram.test/media-of-car3');
+  assert.equal(text.at(-1), 'Removed the copy from the public folder');
+  assert.ok(lines.every((l, i) => i === 0 || l.n > lines[i - 1].n), 'numbered in order');
   assert.deepEqual(w.publisher.activity(last).lines, [], 'only what is new is sent again');
   assert.equal(w.publisher.activity(last - 2).lines.length, 2);
 
   const failing = world({ instagram: fakeInstagram({ fail: { carousel: new InstagramError('The caption is too long.') } }) });
   await failing.publisher.tick();
   const bad = failing.publisher.activity().lines;
-  assert.ok(bad.some((l) => l.level === 'bad' && l.text === 'FAILED: The caption is too long.'));
-  assert.equal(bad.at(-1).text, 'removed the copy from the public folder');
+  assert.ok(bad.some((l) => l.level === 'bad' && l.text === 'The carousel was not published: The caption is too long.'));
+  assert.equal(bad.at(-1).text, 'Removed the copy from the public folder');
+
+  // A long wait is one line that counts up, replaced each time, and never a column of the same sentence.
+  const slow = world({ instagram: fakeInstagram({ states: [{ code: 'FINISHED' }, { code: 'FINISHED' }, { code: 'IN_PROGRESS', detail: 'In Progress: Media is still being processed.' }, { code: 'IN_PROGRESS', detail: 'In Progress' }, { code: 'FINISHED' }] }) });
+  await slow.publisher.tick();
+  const waited = slow.publisher.activity().lines;
+  assert.equal(waited.filter((l) => /the carousel/.test(l.text) && l.key).length, 1, 'one line for the whole wait');
+  assert.ok(waited.some((l) => l.text === 'Instagram has the carousel ready'));
+  assert.ok(waited.every((l) => !/In Progress|IN_PROGRESS/.test(l.text)));
 });

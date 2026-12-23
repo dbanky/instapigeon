@@ -222,9 +222,25 @@ ul.error-text { margin: 0; padding-left: 18px; }
 
 /* history and the live posting log */
 #historyPanel { display: grid; gap: 10px; }
-.activity { display: grid; gap: 10px; border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.activity { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0; }
+.activity.busy { border-color: color-mix(in srgb, var(--busy) 60%, transparent); }
+.activity-head { margin: 0; font-size: inherit; }
+#activityToggle { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; background: none; border: 0; border-radius: var(--radius); cursor: pointer; text-align: left; font-size: 16px; font-weight: 600; }
+#activityToggle:hover { background: var(--surface-2); }
+.activity-mark { display: inline-grid; flex: none; color: var(--muted); } .activity.busy .activity-mark { color: var(--busy); }
+.activity-mark svg { width: 16px; height: 16px; }
+.activity-summary { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chevron { display: inline-grid; flex: none; margin-left: auto; color: var(--muted); transition: transform 0.15s; }
+#activityToggle[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+.activity .log { margin: 0 16px 16px; }
+.log a { font-weight: 600; }
+
+/* something is being published: its mark turns */
+@keyframes spin { to { transform: rotate(360deg); } }
+.chip.publishing .mark svg, .state.publishing svg, .activity.busy .activity-mark svg { animation: spin 0.9s linear infinite; transform-origin: 50% 50%; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) { .chip.publishing .mark svg, .state.publishing svg, .activity.busy .activity-mark svg { animation-duration: 2.4s; } }
 .log { list-style: none; margin: 0; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line);
-  font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  font-size: 13.5px; line-height: 1.6; }
 .log li { display: grid; grid-template-columns: auto 1fr; gap: 12px; }
 .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .log span { overflow-wrap: anywhere; }

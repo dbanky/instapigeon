@@ -99,8 +99,8 @@ test('the whole way: create, upload, schedule, change, publish now, history with
   }
   const log = (await json('GET', '/api/activity')).data;
   assert.equal(log.busy, false);
-  assert.ok(log.lines.some((l) => l.text.startsWith('Sample post, renamed · carousel: starting')));
-  assert.ok(log.lines.some((l) => l.level === 'ok' && l.text.startsWith('published in')));
+  assert.ok(log.lines.some((l) => l.text === 'Posting the carousel of “Sample post, renamed”'));
+  assert.ok(log.lines.some((l) => l.level === 'ok' && l.text.startsWith('The carousel is published.') && l.link));
   assert.deepEqual((await json('GET', `/api/activity?after=${log.last}`)).data.lines, []);
   assert.equal((await call('GET', '/api/activity', { token: null })).status, 401);
   const done = (await json('GET', `/api/posts/${id}`)).data;

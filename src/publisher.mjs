@@ -26,21 +26,36 @@ export function createPublisher({
   // and Instagram's messages arrive here with the token already removed.
   const lines = [];
   let counter = 0;
-  const note = (text, level = 'info') => {
-    lines.push({ n: ++counter, at: new Date().toISOString(), level, text });
+  // Lines are written for the owner, in plain words: no Instagram ids or state codes.
+  // `key`: a line that only updates the one before it ("still processing, 40 s") takes its place,
+  // so a long wait is one line that counts up and not a column of the same sentence.
+  const note = (text, level = 'info', { key, link } = {}) => {
+    if (key && lines.at(-1)?.key === key) lines.pop();
+    lines.push({ n: ++counter, at: new Date().toISOString(), level, text, ...(key ? { key } : {}), ...(link ? { link } : {}) });
     if (lines.length > 300) lines.shift();
+  };
+  const NAME = { carousel: 'carousel', reel: 'Reel', story: 'Story', picture: 'picture' };
+  const took = (since) => {
+    const s = Math.round((Date.now() - since) / 1000);
+    return s < 90 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
   };
 
   // Waits until Instagram has downloaded and processed a container.
-  async function ready(containerId, what) {
+  // `name` is how the line calls it ("the Reel", "picture 2 of 5").
+  async function ready(containerId, what, name = `the ${NAME[what] ?? what}`) {
     const started = Date.now();
     const deadline = started + processingTimeoutMs;
+    const key = `wait ${containerId}`;
     for (;;) {
       const { code, detail } = await instagram.state(containerId);
-      note(`Instagram, ${what} ${containerId}: ${code}${detail && detail !== code ? ` (${detail})` : ''} after ${Math.round((Date.now() - started) / 1000)} s`);
-      if (code === 'FINISHED' || code === 'PUBLISHED') return;
-      if (code === 'ERROR' || code === 'EXPIRED') throw new InstagramError(`Instagram could not process the ${what}: ${detail || code}`);
-      if (Date.now() > deadline) throw new InstagramError(`Instagram was still processing the ${what} after ${Math.round(processingTimeoutMs / 60_000)} minutes.`);
+      if (code === 'FINISHED' || code === 'PUBLISHED') {
+        note(`Instagram has ${name} ready${Date.now() - started >= 1000 ? ` (it took ${took(started)})` : ''}`, 'info', { key });
+        return;
+      }
+      if (code === 'IN_PROGRESS') note(`Instagram is still processing ${name}… ${took(started)} so far`, 'info', { key });
+      else if (code !== 'ERROR' && code !== 'EXPIRED') note(`Waiting for Instagram to process ${name}… ${took(started)} so far${detail ? ` (Instagram says: ${detail})` : ''}`, 'info', { key });
+      if (code === 'ERROR' || code === 'EXPIRED') throw new InstagramError(`Instagram could not process ${name}: ${detail || code}`);
+      if (Date.now() > deadline) throw new InstagramError(`Instagram was still processing ${name} after ${Math.round(processingTimeoutMs / 60_000)} minutes.`);
       await sleep(pollMs);
     }
   }
@@ -51,24 +66,24 @@ export function createPublisher({
     if (part.kind === 'carousel' && urls.length > 1) {
       const children = [];
       for (const [i, url] of urls.entries()) {
-        note(`asking Instagram to fetch picture ${i + 1} of ${urls.length}: ${part.files[i]}`);
+        note(`Sending picture ${i + 1} of ${urls.length} to Instagram`);
         children.push(await instagram.picture({ url, alt: altOf(part.files[i]), inCarousel: true }));
       }
-      for (const child of children) await ready(child, 'picture');
-      note(`putting the ${children.length} pictures together as a carousel`);
+      for (const [i, child] of children.entries()) await ready(child, 'picture', `picture ${i + 1} of ${children.length}`);
+      note(`Putting the ${children.length} pictures together as one carousel`);
       containerId = await instagram.carousel({ children, caption: post.caption });
     } else if (part.kind === 'carousel') {
-      note(`asking Instagram to fetch the picture: ${part.files[0]}`);
+      note('Sending the picture to Instagram');
       containerId = await instagram.picture({ url: urls[0], alt: altOf(part.files[0]), caption: post.caption });
     } else if (part.kind === 'reel') {
-      note(`asking Instagram to fetch the video for the Reel: ${part.files[0]}`);
+      note('Sending the video of the Reel to Instagram');
       containerId = await instagram.reel({ url: urls[0], caption: post.caption });
     } else {
-      note(`asking Instagram to fetch the Story: ${part.files[0]}`);
+      note('Sending the Story to Instagram');
       containerId = await instagram.story({ url: urls[0], video: /\.(mp4|mov)$/i.test(part.files[0]) });
     }
     await ready(containerId, part.kind);
-    note(`telling Instagram to publish ${containerId}`);
+    note(`Publishing the ${NAME[part.kind]} on Instagram`);
     const mediaId = await instagram.publish(containerId);
     return { mediaId, link: await instagram.link(mediaId) };
   }
@@ -86,24 +101,24 @@ export function createPublisher({
     store.save();
     let exposed;
     const started = Date.now();
-    note(`${post.title} · ${part.kind}: starting (planned for ${part.when.replace('T', ' ')})`, 'start');
+    note(`Posting the ${NAME[part.kind]} of “${post.title}”`, 'start');
     try {
       exposed = publicFiles.expose(mediaDirOf(dataDir, post.id), part.files);
-      note(`copied ${part.files.length} file${part.files.length === 1 ? '' : 's'} to the public folder: ${exposed.urls[0].slice(0, exposed.urls[0].lastIndexOf('/') + 1)}`);
+      note(`Copied ${part.files.length === 1 ? 'the file' : `${part.files.length} files`} to the public folder, where Instagram can fetch ${part.files.length === 1 ? 'it' : 'them'}`);
       const { mediaId, link } = await send(post, part, exposed.urls);
       Object.assign(part, { status: 'published', publishedAt: now().toISOString(), mediaId, link });
       log(`published: ${post.title} / ${part.kind}${link ? ' ' + link : ''}`);
-      note(`published in ${Math.round((Date.now() - started) / 1000)} s${link ? `: ${link}` : ''}`, 'ok');
+      note(`The ${NAME[part.kind]} is published. It took ${took(started)}.`, 'ok', { link });
       finish(post);
-      if (post.state === 'done') note('every part of this post is out: its pictures and video were deleted from the service');
+      if (post.state === 'done') note('Every part of this post is published, so its pictures and video were deleted from the service');
     } catch (error) {
       part.status = 'failed';
       part.error = error instanceof InstagramError ? error.message : `Unexpected problem: ${error.message}`;
       log(`FAILED: ${post.title} / ${part.kind}: ${part.error}`);
-      note(`FAILED: ${part.error}`, 'bad');
+      note(`The ${NAME[part.kind]} was not published: ${part.error}`, 'bad');
     } finally {
       publicFiles.remove(exposed?.folder);
-      if (exposed) note('removed the copy from the public folder');
+      if (exposed) note('Removed the copy from the public folder');
       store.save();
     }
   }
@@ -121,7 +136,7 @@ export function createPublisher({
           part.error = `Missed: the service was not running at ${part.when.replace('T', ' ')}. Pick a new time or post it now.`;
           store.save();
           log(`missed: ${post.title} / ${part.kind}`);
-          note(`${post.title} · ${part.kind}: missed, it was due at ${part.when.replace('T', ' ')}`, 'bad');
+          note(`The ${NAME[part.kind]} of “${post.title}” was missed: it was due at ${part.when.replace('T', ' ')}, and the service was not running then`, 'bad');
           continue;
         }
         due.push({ post, part });

@@ -29,6 +29,8 @@ const ICONS = {
   external: '<path d="M6.5 3.5h-3v9h9v-3"/><path d="M9.5 3h3.5v3.5M13 3L7.5 8.5"/>',
   failed: '<path d="M8 3v6"/><circle cx="8" cy="12.3" r="0.6" fill="currentColor"/>',
   publishing: '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/>',
+  down: '<path d="M3 6l5 5 5-5"/>',
+  log: '<path d="M3 4h10M3 8h10M3 12h6"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
   settings: '<path d="M6.49 3.13L6.73 1.42L9.27 1.42L9.51 3.13L10.38 3.49L11.76 2.45L13.55 4.24L12.51 5.62L12.87 6.49L14.58 6.73L14.58 9.27L12.87 9.51L12.51 10.38L13.55 11.76L11.76 13.55L10.38 12.51L9.51 12.87L9.27 14.58L6.73 14.58L6.49 12.87L5.62 12.51L4.24 13.55L2.45 11.76L3.49 10.38L3.13 9.51L1.42 9.27L1.42 6.73L3.13 6.49L3.49 5.62L2.45 4.24L4.24 2.45L5.62 3.49z"/><circle cx="8" cy="8" r="2.1"/>',
   theme: '<path d="M13 9.2A5.5 5.5 0 0 1 6.8 3 5.5 5.5 0 1 0 13 9.2z"/>',
@@ -501,21 +503,32 @@ $('signoutButton').addEventListener('click', async () => { await api('POST', '/a
 
 // --- what is being posted right now ----------------------------------------------------------
 
-// While something is being published, its steps are shown between the calendar and the history,
-// as they happen. The panel stays a few minutes after the last step, then goes away by itself.
+// What the service did while posting, step by step, between the calendar and the history. The panel
+// is there whenever there is something to show, and its heading opens and closes it. It opens by
+// itself when a posting starts; after that it stays the way the owner left it.
 const ACTIVITY_STAYS_MS = 3 * 60_000;
-const activity = { last: 0, lines: [], busy: false, hiddenUpTo: 0 };
+const activity = { last: 0, lines: [], busy: false, open: null };   // open: null = decide by itself
 const clock = (iso) => new Date(iso).toLocaleTimeString('sv-SE', { timeZone: status?.timeZone, hourCycle: 'h23' });
 
 function renderActivity() {
-  const fresh = activity.lines.filter((line) => line.n > activity.hiddenUpTo
-    && (activity.busy || Date.now() - new Date(activity.lines.at(-1).at).getTime() < ACTIVITY_STAYS_MS));
-  $('activity').hidden = !fresh.length;
-  if (!fresh.length) return;
-  $('activityTitle').textContent = activity.busy ? 'Posting now' : 'Just posted';
+  const lines = activity.lines;
+  $('activity').hidden = !lines.length;
+  if (!lines.length) return;
+  const last = lines.at(-1);
+  const recent = Date.now() - new Date(last.at).getTime() < ACTIVITY_STAYS_MS;
+  const open = activity.open ?? (activity.busy || recent);
+  $('activity').classList.toggle('busy', activity.busy);
+  $('activityTitle').textContent = activity.busy ? 'Posting now' : 'Last posting';
+  $('activityMark').replaceChildren(icon(activity.busy ? 'publishing' : 'log'));
+  // closed, the heading still says where things stand
+  $('activitySummary').textContent = open ? '' : `${clock(last.at).slice(0, 5)} · ${last.text}`;
+  $('activityToggle').setAttribute('aria-expanded', String(open));
   const list = $('activityLines');
+  list.hidden = !open;
+  if (!open) return;
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
-  list.replaceChildren(...fresh.map((line) => el('li', { class: line.level }, el('time', {}, clock(line.at)), el('span', {}, line.text))));
+  list.replaceChildren(...lines.map((line) => el('li', { class: line.level }, el('time', {}, clock(line.at)),
+    el('span', {}, line.text, line.link ? [' ', el('a', { href: line.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open it on Instagram')] : null))));
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
@@ -525,17 +538,26 @@ async function pollActivity() {
     const data = await api('GET', `/api/activity?after=${activity.last}`);
     const wasBusy = activity.busy;
     if (data.last < activity.last) activity.lines = [];   // the service was restarted
-    activity.lines = [...activity.lines, ...data.lines].slice(-300);
+    for (const line of data.lines) {
+      // a line that only updates the one before it ("still processing… 40 s") takes its place
+      if (line.key && activity.lines.at(-1)?.key === line.key) activity.lines.pop();
+      activity.lines.push(line);
+    }
+    activity.lines = activity.lines.slice(-300);
     activity.last = data.last;
     activity.busy = data.busy;
+    if (data.busy && !wasBusy) activity.open = null;      // a new posting opens the panel again
     if (status) renderActivity();
     if (data.lines.length || wasBusy !== data.busy) refresh().catch(() => {});   // the calendar follows
     if (data.busy) delay = 1500;
   } catch { /* the service is restarting, or signed out */ }
   setTimeout(pollActivity, delay);
 }
-$('activityClose').append(icon('close'));
-$('activityClose').addEventListener('click', () => { activity.hiddenUpTo = activity.last; renderActivity(); });
+$('activityChevron').append(icon('down'));
+$('activityToggle').addEventListener('click', () => {
+  activity.open = $('activityToggle').getAttribute('aria-expanded') !== 'true';
+  renderActivity();
+});
 
 renderLegend();
 refresh().then(pollActivity).catch((error) => setPill($('accountPill'), 'bad', 'The service does not answer', error.message));

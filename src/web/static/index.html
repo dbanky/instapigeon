@@ -56,11 +56,15 @@
   <div class="legend" id="legend" aria-hidden="true"></div>
 
   <section class="panel activity" id="activity" hidden aria-labelledby="activityTitle">
-    <div class="dialog-head">
-      <h2 id="activityTitle">Posting now</h2>
-      <button type="button" class="icon-button" id="activityClose" aria-label="Hide"></button>
-    </div>
-    <ol id="activityLines" class="log" aria-live="polite"></ol>
+    <h2 class="activity-head">
+      <button type="button" id="activityToggle" aria-expanded="false" aria-controls="activityLines">
+        <span class="activity-mark" id="activityMark"></span>
+        <span id="activityTitle">Posting now</span>
+        <span class="activity-summary muted" id="activitySummary"></span>
+        <span class="chevron" id="activityChevron"></span>
+      </button>
+    </h2>
+    <ol id="activityLines" class="log" aria-live="polite" hidden></ol>
   </section>
 
   <section class="panel" id="historyPanel" aria-labelledby="historyTitle">
