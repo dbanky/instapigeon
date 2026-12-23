@@ -33,6 +33,12 @@ export function addDays(day, count) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+// The stamp `hours` later on the clock on the wall.
+export function addHours(value, hours) {
+  const [y, mo, d, h, mi] = value.split(/[-T:]/).map(Number);
+  return stamp(new Date(y, mo - 1, d, h + hours, mi));
+}
+
 export function hoursBetween(earlier, later) {
   return (toDate(later).getTime() - toDate(earlier).getTime()) / 3_600_000;
 }

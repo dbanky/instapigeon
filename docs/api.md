@@ -60,7 +60,7 @@ curl -H "Authorization: Bearer $SCHEDULER_TOKEN" -X PUT --data-binary @01.jpg \
 ```json
 {}
 ```
-takes the next free day at the usual time; the Reel and Story follow the configured days later.
+takes the next free day at the usual time; the Reel and Story follow the configured hours after the carousel (2 by default).
 
 ```json
 { "date": "2027-01-15" }
@@ -104,7 +104,7 @@ Version, current time and time zone, whether Instagram and the public folder ans
 ### `PUT /api/settings`
 
 ```json
-{ "time": "18:00", "reelOffsetDays": 1 }
+{ "time": "18:00", "reelOffsetHours": 2 }
 ```
 
 ### `PUT /api/config`

@@ -27,7 +27,7 @@ const ICONS = {
   failed: '<path d="M8 3v6"/><circle cx="8" cy="12.3" r="0.6" fill="currentColor"/>',
   publishing: '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
-  settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M12.4 3.6L11 5M5 11l-1.4 1.4"/>',
+  settings: '<path d="M6.49 3.13L6.73 1.42L9.27 1.42L9.51 3.13L10.38 3.49L11.76 2.45L13.55 4.24L12.51 5.62L12.87 6.49L14.58 6.73L14.58 9.27L12.87 9.51L12.51 10.38L13.55 11.76L11.76 13.55L10.38 12.51L9.51 12.87L9.27 14.58L6.73 14.58L6.49 12.87L5.62 12.51L4.24 13.55L2.45 11.76L3.49 10.38L3.13 9.51L1.42 9.27L1.42 6.73L3.13 6.49L3.49 5.62L2.45 4.24L4.24 2.45L5.62 3.49z"/><circle cx="8" cy="8" r="2.1"/>',
   theme: '<path d="M13 9.2A5.5 5.5 0 0 1 6.8 3 5.5 5.5 0 1 0 13 9.2z"/>',
   signout: '<path d="M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6.5"/>',
 };
@@ -62,7 +62,11 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const pad = (n) => String(n).padStart(2, '0');
 const stateOf = (part) => (part.status === 'published' ? 'published' : !part.enabled ? 'off' : part.status);
 const kindLabel = (part) => (part.kind === 'carousel' && part.files === 1 ? 'Photo' : KIND_NAME[part.kind]);
-const niceWhen = (when) => `${Number(when.slice(8, 10))} ${MONTHS[Number(when.slice(5, 7)) - 1].slice(0, 3)} ${when.slice(0, 4)}, ${when.slice(11)}`;
+// Dates are always written 2026-12-24 and times 18:00 (24 hours), whatever the browser's language.
+// A moment from the server is shown in the service's time zone, like everything on the calendar.
+const niceMoment = (iso) => new Date(iso).toLocaleString('sv-SE', { timeZone: status.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const DATE_FIELD = { type: 'text', class: 'date-input', inputMode: 'numeric', placeholder: 'YYYY-MM-DD', pattern: '\\d{4}-\\d{2}-\\d{2}', maxLength: 10, title: 'Year-month-day, like 2026-12-24', autocomplete: 'off' };
+const TIME_FIELD = { type: 'text', class: 'time-input', inputMode: 'numeric', placeholder: 'HH:MM', pattern: '([01]\\d|2[0-3]):[0-5]\\d', maxLength: 5, title: '24-hour time, like 18:00', autocomplete: 'off' };
 
 // --- state -----------------------------------------------------------------------------------
 
@@ -183,7 +187,7 @@ function renderHistory() {
   rows.sort((a, b) => (b.part.publishedAt ?? '').localeCompare(a.part.publishedAt ?? ''));
   $('historyCount').textContent = rows.length ? `· ${rows.length}` : '· nothing yet';
   $('historyRows').replaceChildren(...rows.map(({ post, part }) => el('tr', {},
-    el('td', {}, new Date(part.publishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
+    el('td', {}, niceMoment(part.publishedAt)),
     el('td', {}, kindLabel(part)),
     el('td', { class: 'wide' }, post.title),
     el('td', {}, part.link ? el('a', { href: part.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : '—'))));
@@ -201,10 +205,10 @@ function partRow(post, part) {
   const toggle = el('label', { class: 'switch', title: 'Post this part' },
     el('input', { type: 'checkbox', checked: part.enabled, disabled: locked, 'data-kind': part.kind, 'data-field': 'enabled', 'aria-label': `Post the ${kindLabel(part)}` }), el('span'));
   const when = locked
-    ? el('span', { class: 'when small muted' }, part.publishedAt ? new Date(part.publishedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '')
+    ? el('span', { class: 'when small muted' }, part.publishedAt ? niceMoment(part.publishedAt) : '')
     : el('span', { class: 'when row' },
-      el('input', { type: 'date', value: part.when.slice(0, 10), 'data-kind': part.kind, 'data-field': 'date', 'aria-label': `${kindLabel(part)} date`, required: true }),
-      el('input', { type: 'time', value: part.when.slice(11), 'data-kind': part.kind, 'data-field': 'time', 'aria-label': `${kindLabel(part)} time`, required: true }));
+      el('input', { ...DATE_FIELD, value: part.when.slice(0, 10), 'data-kind': part.kind, 'data-field': 'date', 'aria-label': `${kindLabel(part)} date`, required: true }),
+      el('input', { ...TIME_FIELD, value: part.when.slice(11), 'data-kind': part.kind, 'data-field': 'time', 'aria-label': `${kindLabel(part)} time`, required: true }));
   const action = part.status === 'published'
     ? (part.link ? el('a', { class: 'action do', href: part.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : el('span'))
     : el('button', { type: 'button', class: 'action do', disabled: part.status === 'publishing', on: { click: () => postNow(post, part) } }, 'Post now');
@@ -296,7 +300,6 @@ $('postDelete').addEventListener('click', async () => {
 
 $('newPost').addEventListener('click', () => {
   $('newForm').reset();
-  $('newDate').min = status.now.slice(0, 10);
   setMessage('newMessage', '');
   $('newDialog').showModal();
 });
@@ -338,7 +341,7 @@ const SECRET_FIELDS = new Set(['instagramToken', 'apiToken']);
 function fillSettings() {
   const { config, setup } = status;
   $('settingsTime').value = status.settings.time;
-  $('settingsOffset').value = status.settings.reelOffsetDays;
+  $('settingsOffset').value = status.settings.reelOffsetHours;
   for (const [key, id] of Object.entries(CONFIG_FIELDS)) {
     $(id).value = SECRET_FIELDS.has(key) ? '' : config[key];
     $(id).disabled = config.locked.includes(key);
@@ -404,8 +407,8 @@ $('settingsForm').addEventListener('submit', async (event) => {
   if (changes.newPassword !== undefined || changes.webUsername !== undefined) changes.currentPassword = $('cfgCurrentPassword').value;
   $('settingsSave').disabled = true;
   try {
-    const time = $('settingsTime').value, reelOffsetDays = Number($('settingsOffset').value);
-    if (time !== status.settings.time || reelOffsetDays !== status.settings.reelOffsetDays) await api('PUT', '/api/settings', { time, reelOffsetDays });
+    const time = $('settingsTime').value, reelOffsetHours = Number($('settingsOffset').value);
+    if (time !== status.settings.time || reelOffsetHours !== status.settings.reelOffsetHours) await api('PUT', '/api/settings', { time, reelOffsetHours });
     if (Object.keys(changes).length) await api('PUT', '/api/config', changes);
     setMessage('settingsMessage', 'Saved. Checking the connections…');
     await refresh({ fresh: true });

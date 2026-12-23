@@ -96,7 +96,7 @@
     </label>
     <label>Caption <textarea id="newCaption" maxlength="2200"></textarea></label>
     <label>First day
-      <input type="date" id="newDate">
+      <input type="text" id="newDate" class="date-input" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}-\d{2}-\d{2}" maxlength="10" title="Year-month-day, like 2026-12-24" autocomplete="off">
       <span class="muted small">Leave empty for the next free day. You can change every time afterwards.</span>
     </label>
     <p id="newMessage" class="message" aria-live="polite"></p>
@@ -130,9 +130,10 @@
 
     <h3>Posting</h3>
     <div class="field-row">
-      <label>Usual posting time <input type="time" id="settingsTime" required></label>
-      <label>Reel, days after the carousel <input type="number" id="settingsOffset" min="0" max="14" step="1" required></label>
+      <label>Usual posting time <input type="text" id="settingsTime" class="time-input" inputmode="numeric" placeholder="HH:MM" pattern="([01]\d|2[0-3]):[0-5]\d" maxlength="5" title="24-hour time, like 18:00" required></label>
+      <label>Hours between carousel and Reel <input type="number" id="settingsOffset" min="0" max="336" step="1" required></label>
     </div>
+    <p class="muted small">A new post gets these times unless you give others: the carousel on the next free day at the usual time, and its Reel and Story this many hours after it (0 = at the same time, 24 = the next day). Posts already on the calendar do not change.</p>
     <label>Time zone
       <input type="text" id="cfgTimeZone" placeholder="Europe/London" autocomplete="off" spellcheck="false">
       <span class="muted small" id="cfgTimeZoneHint"></span>

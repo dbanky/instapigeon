@@ -125,7 +125,9 @@ dialog::backdrop { background: rgba(10, 12, 16, 0.55); }
 .part { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .part .what { display: grid; gap: 2px; min-width: 0; }
 .part .what strong { display: flex; align-items: center; gap: 6px; }
-.part input[type="date"] { width: 150px; } .part input[type="time"] { width: 132px; }
+.part .date-input { width: 128px; } .part .time-input { width: 76px; }
+.date-input, .time-input { font-variant-numeric: tabular-nums; }
+input:invalid:not(:placeholder-shown) { border-color: var(--failed); }
 .state { font-size: 13px; font-weight: 600; color: var(--state, var(--muted)); display: inline-flex; gap: 6px; align-items: center; }
 .state.published { --state: var(--ok); } .state.failed { --state: var(--failed); } .state.scheduled { --state: var(--planned); } .state.publishing { --state: var(--busy); }
 .error-text { color: var(--failed); font-size: 13px; grid-column: 1 / -1; }

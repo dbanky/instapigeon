@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ConfigError, TEMPLATE, describeConfig, ensureConfigFile, graphBaseFor, loadConfig, plainJson, sealPassword, updateConfig } from '../src/config.mjs';
 import { hashPassword, isHash, verifyPassword } from '../src/password.mjs';
-import { addDays, hoursBetween, isDay, isStamp, stamp } from '../src/time.mjs';
+import { createStore } from '../src/store.mjs';
+import { addDays, addHours, hoursBetween, isDay, isStamp, stamp } from '../src/time.mjs';
 
 const folder = (config) => {
   const DATA_DIR = mkdtempSync(join(tmpdir(), 'instapigeon-config-'));
@@ -202,4 +203,22 @@ test('time stamps', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
   assert.equal(hoursBetween('2026-12-22T18:00', '2026-12-23T06:30'), 12.5);
+});
+
+test('adding hours follows the clock and the calendar', () => {
+  assert.equal(addHours('2026-12-22T18:00', 2), '2026-12-22T20:00');
+  assert.equal(addHours('2026-12-31T23:30', 2), '2027-01-01T01:30');
+  assert.equal(addHours('2026-02-28T12:00', 24), '2026-03-01T12:00');
+  assert.equal(addHours('2026-12-22T18:00', 0), '2026-12-22T18:00');
+});
+
+test('posting defaults: 18:00 and a Reel two hours later; a gap saved in days is converted', () => {
+  assert.deepEqual(createStore(folder().DATA_DIR).settings(), { time: '18:00', reelOffsetHours: 2 });
+  const old = folder();
+  writeFileSync(join(old.DATA_DIR, 'posts.json'), JSON.stringify({ posts: [], settings: { time: '07:30', reelOffsetDays: 1 } }));
+  const store = createStore(old.DATA_DIR);
+  assert.deepEqual(store.settings(), { time: '07:30', reelOffsetHours: 24 });
+  assert.deepEqual(store.setSettings({ reelOffsetHours: 3 }), { time: '07:30', reelOffsetHours: 3 });
+  for (const bad of [-1, 337, 1.5, '2']) assert.throws(() => store.setSettings({ reelOffsetHours: bad }), RangeError);
+  assert.deepEqual(createStore(old.DATA_DIR).settings(), { time: '07:30', reelOffsetHours: 3 }, 'saved');
 });

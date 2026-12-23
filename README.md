@@ -105,8 +105,8 @@ still work; everything else is now set on the page.
 
 **Add a post.** *New post* → title (only for you), pictures and/or one video, caption, optionally the
 first day. JPEG pictures become the carousel in name order (`01.jpg`, `02.jpg`, …; one picture is
-posted as a single photo). A video becomes the Reel and, the same day, the Story. Without a date the
-post takes the next free day at your usual time, and the Reel follows one day later — both are
+posted as a single photo). A video becomes the Reel and, at the same time, the Story. Without a date the
+post takes the next free day at your usual time, and the Reel follows two hours later — both are
 settings.
 
 **Change it.** Click any entry on the calendar. Every part has its own switch, date and time, and a
@@ -157,7 +157,8 @@ on the page: `WEB_USERNAME`, `WEB_PASSWORD`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `IN
 `PUBLIC_BASE_URL`, `TZ`, `LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as
 environment variables: `PORT` (`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/instagram`).
 
-The usual posting time and the Reel's distance from the carousel are set on the page (*Settings*).
+The usual posting time, and how many hours after its carousel a Reel follows (2 by default), are set
+on the page (*Settings*) too.
 
 ## Security
 

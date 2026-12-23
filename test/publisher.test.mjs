@@ -9,7 +9,7 @@ import { createPublisher } from '../src/publisher.mjs';
 import { createStore } from '../src/store.mjs';
 import { fakeInstagram, folders, putMedia } from './helpers.mjs';
 
-const settings = { time: '18:00', reelOffsetDays: 1 };
+const settings = { time: '18:00', reelOffsetHours: 24 };
 const planned = new Date(2026, 11, 22, 12, 0);
 
 function world({ instagram = fakeInstagram(), clock = new Date(2026, 11, 22, 18, 0), names = ['01.jpg', '02.jpg', 'reel.mp4'] } = {}) {

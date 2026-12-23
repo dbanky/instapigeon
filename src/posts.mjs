@@ -7,7 +7,7 @@
 // Each part has its own time, can be switched off, and is published on its own.
 
 import { randomBytes } from 'node:crypto';
-import { addDays, dayOf, isDay, isStamp, stamp } from './time.mjs';
+import { addDays, dayOf, isDay, isStamp, stamp, addHours } from './time.mjs';
 
 export const KINDS = ['carousel', 'reel', 'story'];
 export class PostError extends Error {}
@@ -96,7 +96,7 @@ export function firstFreeDay(taken, start, offsets = [0]) {
 // Turns an uploaded draft into a scheduled post.
 // wishes: { date?: "YYYY-MM-DD", carousel?: { when?, enabled? }, reel?: {...}, story?: {...} }
 // A part without a time gets one: the carousel on `date` (or the next free day) at the default time,
-// the reel `reelOffsetDays` later, the story together with the reel.
+// the reel `reelOffsetHours` after the carousel, the story together with the reel.
 export function schedulePost(post, wishes = {}, { settings, posts = [], now = new Date() }) {
   if (post.parts.some((p) => p.status === 'publishing' || p.status === 'published')) {
     throw new PostError('This post has already started publishing.');
@@ -114,17 +114,20 @@ export function schedulePost(post, wishes = {}, { settings, posts = [], now = ne
   if (clip) kinds.push('reel', 'story');
   else if (wishes.story?.enabled === true) kinds.push('story');   // a picture as a Story, only when asked for
 
-  const offset = kinds.includes('carousel') && kinds.includes('reel') ? settings.reelOffsetDays : 0;
+  const hours = kinds.includes('carousel') && kinds.includes('reel') ? settings.reelOffsetHours : 0;
   let firstDay = wishes.date;
   if (!firstDay) {
     const today = dayOf(nowStamp);
     const start = `${today}T${settings.time}` > nowStamp ? today : addDays(today, 1);
-    firstDay = firstFreeDay(takenDays(posts, post.id), start, offset ? [0, offset] : [0]);
+    // The Reel may fall on a later day (a long gap, or a late posting time): that day must be free too.
+    const later = dayOf(addHours(`${start}T${settings.time}`, hours));
+    let days = 0;
+    while (addDays(start, days) < later) days++;
+    firstDay = firstFreeDay(takenDays(posts, post.id), start, days ? [0, days] : [0]);
   }
-  const defaults = {
-    carousel: `${firstDay}T${settings.time}`,
-    reel: `${addDays(firstDay, offset)}T${settings.time}`,
-  };
+  const defaults = { carousel: `${firstDay}T${settings.time}` };
+  const carouselWhen = isStamp(wants('carousel').when) ? wants('carousel').when : defaults.carousel;
+  defaults.reel = addHours(carouselWhen, hours);
   defaults.story = kinds.includes('reel') ? (wants('reel').when ?? defaults.reel) : defaults.carousel;
 
   post.parts = kinds.map((kind) => {

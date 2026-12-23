@@ -6,7 +6,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 import { CLOCK } from './time.mjs';
 
-export const DEFAULT_SETTINGS = { time: '18:00', reelOffsetDays: 1 };
+// time: when a new post's carousel goes out; reelOffsetHours: how long after it the Reel (and Story) follows.
+export const DEFAULT_SETTINGS = { time: '18:00', reelOffsetHours: 2 };
+export const MAX_REEL_OFFSET_HOURS = 14 * 24;
 const HISTORY_LIMIT = 5000;
 
 export function createStore(dataDir) {
@@ -15,7 +17,10 @@ export function createStore(dataDir) {
   let state = { posts: [], settings: { ...DEFAULT_SETTINGS } };
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
-    state = { posts: saved.posts ?? [], settings: { ...DEFAULT_SETTINGS, ...saved.settings } };
+    const { reelOffsetDays, ...kept } = saved.settings ?? {};
+    // Versions up to 0.2.0 counted this gap in days.
+    if (kept.reelOffsetHours === undefined && Number.isInteger(reelOffsetDays)) kept.reelOffsetHours = reelOffsetDays * 24;
+    state = { posts: saved.posts ?? [], settings: { ...DEFAULT_SETTINGS, ...kept } };
   }
 
   const save = () => {
@@ -42,11 +47,11 @@ export function createStore(dataDir) {
         if (!CLOCK.test(changes.time)) throw new RangeError('time must look like 18:00');
         next.time = changes.time;
       }
-      if (changes.reelOffsetDays !== undefined) {
-        if (!Number.isInteger(changes.reelOffsetDays) || changes.reelOffsetDays < 0 || changes.reelOffsetDays > 14) {
-          throw new RangeError('reelOffsetDays must be a whole number from 0 to 14');
+      if (changes.reelOffsetHours !== undefined) {
+        if (!Number.isInteger(changes.reelOffsetHours) || changes.reelOffsetHours < 0 || changes.reelOffsetHours > MAX_REEL_OFFSET_HOURS) {
+          throw new RangeError(`reelOffsetHours must be a whole number from 0 to ${MAX_REEL_OFFSET_HOURS}`);
         }
-        next.reelOffsetDays = changes.reelOffsetDays;
+        next.reelOffsetHours = changes.reelOffsetHours;
       }
       state.settings = next;
       save();

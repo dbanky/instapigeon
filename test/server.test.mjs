@@ -82,7 +82,7 @@ test('the whole way: create, upload, schedule, change, publish now, history with
   const day = addDays(stamp().slice(0, 10), 3);
   const scheduled = await json('POST', `/api/posts/${id}/schedule`, { body: { date: day } });
   assert.equal(scheduled.status, 200);
-  assert.deepEqual(scheduled.data.parts.map((p) => [p.kind, p.when]), [['carousel', `${day}T18:00`], ['reel', `${addDays(day, 1)}T18:00`], ['story', `${addDays(day, 1)}T18:00`]]);
+  assert.deepEqual(scheduled.data.parts.map((p) => [p.kind, p.when]), [['carousel', `${day}T18:00`], ['reel', `${day}T20:00`], ['story', `${day}T20:00`]]);
 
   const changed = await json('PATCH', `/api/posts/${id}`, { body: { title: 'Tide story', story: { enabled: false }, reel: { when: `${addDays(day, 2)}T09:00` } } });
   assert.equal(changed.data.title, 'Tide story');
@@ -132,7 +132,8 @@ test('status shows the account and never a credential; settings are validated', 
   const text = JSON.stringify(data);
   assert.ok(!text.includes(API_TOKEN) && !text.includes(WEB.password));
   assert.equal((await json('PUT', '/api/settings', { body: { time: '25:00' } })).status, 400);
-  assert.deepEqual((await json('PUT', '/api/settings', { body: { time: '07:30', reelOffsetDays: 0 } })).data, { time: '07:30', reelOffsetDays: 0 });
+  assert.deepEqual((await json('PUT', '/api/settings', { body: { time: '07:30', reelOffsetHours: 3 } })).data, { time: '07:30', reelOffsetHours: 3 });
+  assert.equal((await json('PUT', '/api/settings', { body: { reelOffsetHours: 1.5 } })).status, 400);
   assert.equal((await json('GET', '/api/nothing')).status, 404);
   assert.equal((await json('POST', '/api/posts', { body: [1, 2] })).status, 400);
 });

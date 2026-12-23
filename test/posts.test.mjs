@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PostError, addFile, checkFileName, editPart, editText, firstFreeDay, isFinished, newPost, schedulePost, view } from '../src/posts.mjs';
 
-const settings = { time: '18:00', reelOffsetDays: 1 };
+const settings = { time: '18:00', reelOffsetHours: 24 };
 const noon = new Date(2026, 11, 22, 12, 0);   // 22 December 2026, 12:00 local
 
 function draft({ pictures = 3, video = true } = {}) {
@@ -27,7 +27,7 @@ test('files are kept in name order and carry their alt text', () => {
   assert.equal(post.files[1].alt, 'second');
 });
 
-test('scheduling without times: carousel on the next free day, reel a day later, story with the reel', () => {
+test('scheduling without times: carousel on the next free day, reel the set hours later (here 24), story with the reel', () => {
   const post = schedulePost(draft(), {}, { settings, posts: [], now: noon });
   assert.deepEqual(post.parts.map((p) => [p.kind, p.when, p.enabled]), [
     ['carousel', '2026-12-22T18:00', true],
@@ -133,4 +133,28 @@ test('a video longer than 60 seconds is a Reel but not a Story', () => {
   assert.match(post.parts[2].note, /longer than 60 seconds/);
   assert.throws(() => editPart(post, 'story', { enabled: true }, noon), /longer than 60 seconds/);
   assert.throws(() => schedulePost(post, { story: { enabled: true } }, { settings, now: noon }), /longer than 60 seconds/);
+});
+
+test('the Reel follows the carousel by the set number of hours; 2 by default', () => {
+  const two = { time: '18:00', reelOffsetHours: 2 };
+  const first = schedulePost(draft(), {}, { settings: two, posts: [], now: noon });
+  assert.deepEqual(first.parts.map((p) => [p.kind, p.when]), [['carousel', '2026-12-22T18:00'], ['reel', '2026-12-22T20:00'], ['story', '2026-12-22T20:00']]);
+  const second = schedulePost(draft(), {}, { settings: two, posts: [first], now: noon });
+  assert.equal(second.parts[0].when, '2026-12-23T18:00', 'one story a day: the next one takes the next day');
+  assert.equal(second.parts[1].when, '2026-12-23T20:00');
+
+  const moved = schedulePost(draft(), { date: '2027-01-05', carousel: { when: '2027-01-05T09:15' } }, { settings: two, now: noon });
+  assert.equal(moved.parts[1].when, '2027-01-05T11:15', 'counted from the carousel\'s own time');
+  assert.equal(schedulePost(draft(), {}, { settings: { time: '18:00', reelOffsetHours: 0 }, now: noon }).parts[1].when, '2026-12-22T18:00');
+  assert.equal(schedulePost(draft({ pictures: 0 }), {}, { settings: two, now: noon }).parts[0].when, '2026-12-22T18:00', 'a video alone is not delayed');
+});
+
+test('a gap that crosses midnight keeps the Reel\'s day free as well', () => {
+  const late = { time: '23:00', reelOffsetHours: 2 };
+  const first = schedulePost(draft(), {}, { settings: late, posts: [], now: noon });
+  assert.deepEqual(first.parts.map((p) => p.when), ['2026-12-22T23:00', '2026-12-23T01:00', '2026-12-23T01:00']);
+  const second = schedulePost(draft(), {}, { settings: late, posts: [first], now: noon });
+  assert.equal(second.parts[0].when, '2026-12-24T23:00');
+  assert.equal(second.parts[1].when, '2026-12-25T01:00');
+  assert.equal(schedulePost(draft(), { date: '2026-12-31' }, { settings: { time: '18:00', reelOffsetHours: 48 }, now: noon }).parts[1].when, '2027-01-02T18:00');
 });

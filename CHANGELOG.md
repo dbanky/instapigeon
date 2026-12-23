@@ -7,6 +7,17 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Changed
+
+- **The gap between a carousel and its Reel is set in hours** (`reelOffsetHours`), 2 by default; it
+  was one day. A gap saved in days by an earlier version is converted. Posts already on the calendar
+  keep their times.
+- Dates are written `2026-12-24` and times `18:00` everywhere on the page, whatever the browser's
+  language; the date and time fields are typed.
+- The settings button shows a gear.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed
