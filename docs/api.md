@@ -2,13 +2,13 @@
 
 Base address: `http://<host>:8787`. Every call except `/healthz` needs a login, one of:
 
-- `Authorization: Bearer <API_TOKEN>` — for scripts
+- `Authorization: Bearer <apiToken>` — for scripts
 - HTTP Basic with the web user name and password
 - the session cookie of the web page
 
 Bodies and answers are JSON, except file uploads. Errors look like `{"error": "what went wrong"}`
 with status 400 (bad request), 401 (no login), 404, 409, 413 (file too large) or 429 (too many wrong
-passwords). Times are local wall-clock times in the service's time zone (`TZ`), written
+passwords). Times are local wall-clock times in the service's time zone (`timeZone`), written
 `2027-01-15T18:00`.
 
 ## A post

@@ -1,9 +1,9 @@
 # instapigeon — example Compose file (also works as a Synology Container Manager project).
 #
-#   1. Put the secrets in a file named .env next to this file (start from .env.example). Keep that
-#      file private: it holds the key to your Instagram account.
-#   2. Mount, as /public, a folder that your web server already shows to the internet, and set
-#      PUBLIC_BASE_URL to the address of that folder.
+#   1. Put config.json in the data folder (start from examples/config.example.json). Keep that file
+#      private: it holds the key to your Instagram account. Without one, the first start creates it.
+#   2. Mount, as /instagram, a folder that your web server already shows to the internet; its
+#      address is "publicBaseUrl" in config.json.
 #   3. docker compose up -d   — then open http://<host>:8787 and sign in.
 services:
   instapigeon:
@@ -14,14 +14,6 @@ services:
     restart: unless-stopped
     ports:
       - "8787:8787"
-    environment:
-      WEB_USERNAME: "${WEB_USERNAME:-admin}"
-      WEB_PASSWORD: "${WEB_PASSWORD:?set WEB_PASSWORD in .env}"
-      API_TOKEN: "${API_TOKEN:-}"
-      INSTAGRAM_TOKEN: "${INSTAGRAM_TOKEN:?set INSTAGRAM_TOKEN in .env}"
-      INSTAGRAM_USER_ID: "${INSTAGRAM_USER_ID:?set INSTAGRAM_USER_ID in .env}"
-      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL in .env}"
-      TZ: "${TZ:-Europe/London}"         # the calendar's time zone
     volumes:
-      - ./data:/data                      # the plan, the history, and media waiting for its day
-      - /volume1/web/instagram:/public    # the folder your web server shows under PUBLIC_BASE_URL
+      - ./data:/data                         # config.json, the plan, the history, media waiting for its day
+      - /volume1/web/instagram:/instagram    # the folder your web server shows under publicBaseUrl

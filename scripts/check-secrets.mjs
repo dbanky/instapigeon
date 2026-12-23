@@ -17,9 +17,8 @@ const files = staged
 
 // File names that should never be in the repository.
 const FORBIDDEN_NAMES = [
-  /^\.env(\..+)?$/, /\.pem$/, /\.key$/, /\.p12$/, /^secrets/i, /^posts\.json$/, /^id_(rsa|ed25519)/,
+  /^\.env(\..+)?$/, /\.pem$/, /\.key$/, /\.p12$/, /^secrets/i, /^posts\.json$/, /^config\.json$/, /^id_(rsa|ed25519)/,
 ];
-const ALLOWED_NAMES = new Set(['.env.example']);
 
 // What a real credential looks like. Each pattern is long enough not to match prose or test values.
 const PATTERNS = [
@@ -35,7 +34,7 @@ const PATTERNS = [
 const problems = [];
 for (const file of files) {
   const name = basename(file);
-  if (!ALLOWED_NAMES.has(name) && FORBIDDEN_NAMES.some((p) => p.test(name))) {
+  if (FORBIDDEN_NAMES.some((p) => p.test(name))) {
     problems.push(`${file}: this kind of file holds credentials or private data`);
     continue;
   }

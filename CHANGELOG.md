@@ -7,6 +7,23 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
+### Changed
+
+- **Settings are read from `/data/config.json`.** Without one, the first start creates an empty file
+  to fill in; a required setting missing from the file is added as an empty placeholder, and what is
+  already there is left alone. Every placeholder comes with an example in a `//` comment; comments
+  are allowed in the file. Environment variables still work and win over the file.
+- **The public folder is mounted at `/instagram`** instead of `/public`. Change the volume when you
+  update, or set `PUBLIC_DIR=/public` to keep the old place.
+
+### Added
+
+- `timeZone` as a setting, next to the `TZ` environment variable.
+
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - Calendar of everything planned and published; carousel, Reel and Story of a post each with its own

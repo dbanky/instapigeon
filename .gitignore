@@ -1,10 +1,10 @@
 # Your real settings, credentials and runtime data never belong in the repository
 .env
 .env.*
-!.env.example
 /data/
 /public/
-/config.json
+/instagram/
+config.json
 *.pem
 *.key
 *.p12

@@ -2,7 +2,7 @@
 # Uploads one post to instapigeon and schedules it. Needs only curl.
 #
 #   export SCHEDULER_URL=http://nas.local:8787
-#   export SCHEDULER_TOKEN=...            # the API_TOKEN you gave the container; never write it in a script you share
+#   export SCHEDULER_TOKEN=...            # the apiToken in the service's config.json; never write it in a script you share
 #   ./upload.sh "Title" caption.txt folder-with-files [first-day]
 #
 # The folder holds the pictures (01.jpg, 02.jpg, ... become the carousel, in name order) and, if you
@@ -12,7 +12,7 @@ set -eu
 
 [ $# -ge 3 ] || { echo "usage: $0 \"Title\" caption.txt folder [YYYY-MM-DD]" >&2; exit 2; }
 : "${SCHEDULER_URL:?set SCHEDULER_URL, e.g. http://nas.local:8787}"
-: "${SCHEDULER_TOKEN:?set SCHEDULER_TOKEN to the API_TOKEN of the service}"
+: "${SCHEDULER_TOKEN:?set SCHEDULER_TOKEN to the apiToken of the service}"
 title=$1; caption_file=$2; folder=$3; day=${4:-}
 
 # Turns a text file into one JSON string (escapes quotes, backslashes, line breaks).

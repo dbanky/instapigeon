@@ -2,7 +2,7 @@
 // publishes each one at its time.
 
 import { readFileSync } from 'node:fs';
-import { ConfigError, describeConfig, loadConfig } from './config.mjs';
+import { ConfigError, configPath, ensureConfigFile, describeConfig, loadConfig } from './config.mjs';
 import { createInstagram } from './instagram.mjs';
 import { createPublicFiles } from './public-files.mjs';
 import { createPublisher } from './publisher.mjs';
@@ -20,8 +20,13 @@ try {
 } catch (error) {
   if (!(error instanceof ConfigError)) throw error;
   console.error(`Cannot start: ${error.message}`);
+  const done = ensureConfigFile();
+  if (done === 'created') console.error(`An empty ${configPath()} was created. Fill it in and start the container again.`);
+  if (done === 'completed') console.error(`The missing settings were added to ${configPath()} as empty placeholders. Fill them in and start the container again.`);
   process.exit(78);
 }
+
+if (config.timeZone) process.env.TZ = config.timeZone;   // before the first local time is read
 
 log(`instapigeon ${version}, time zone ${timeZone()}`);
 log(`settings: ${JSON.stringify(describeConfig(config))}`);   // never the password or a token

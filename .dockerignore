@@ -5,6 +5,8 @@
 .env.*
 data
 public
+instagram
+config.json
 docs
 examples
 scripts

@@ -1,0 +1,28 @@
+{
+  // User name for the web page.
+  "webUsername": "admin",
+
+  // Password for the web page, at least 8 characters.
+  // Example: "webPassword": "correct-horse-battery"
+  "webPassword": "",
+
+  // Optional: token for scripts that upload posts, at least 16 characters.
+  // Example: "apiToken": "3f9c1e7a5b2d4c6e8f0a1b3c5d7e9f1a"
+  "apiToken": "",
+
+  // Access token of the Instagram account, from developers.facebook.com. Keep it secret.
+  // Example: "instagramToken": "EAAGm0PX4ZCpsBA..."
+  "instagramToken": "",
+
+  // Numeric id of the Instagram account, in quotes.
+  // Example: "instagramUserId": "17841400000000000"
+  "instagramUserId": "",
+
+  // Internet address of the folder mounted at /instagram.
+  // Example: "publicBaseUrl": "https://media.example.com/instagram"
+  "publicBaseUrl": "https://media.example.com/instagram",
+
+  // Time zone of the calendar.
+  // Example: "timeZone": "Europe/Budapest"
+  "timeZone": "Europe/London"
+}

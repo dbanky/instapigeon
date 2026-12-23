@@ -25,7 +25,7 @@ flowchart LR
   you["you · your scripts"] -- "upload, schedule<br>HTTP :8787" --> svc
   subgraph nas ["your NAS"]
     svc["instapigeon"] -- "copies media, only while publishing" --> pub["public web folder"]
-    svc --- data[("/data<br>plan · history · waiting media")]
+    svc --- data[("/data<br>config.json · plan · history · waiting media")]
   end
   svc -- "publish at the set time" --> ig["Instagram Graph API"]
   ig -- "fetches the media" --> pub
@@ -63,35 +63,50 @@ sub-folders there (`instapigeon-…`); it touches nothing else.
 
 ### 3. Run the container
 
-With Compose (in Synology Container Manager: *Project → Create*, paste the file): take
-[`examples/docker-compose.yml`](examples/docker-compose.yml), put the secrets in a `.env` file next
-to it (start from [`.env.example`](.env.example)), and start it.
+Make a folder for the service, e.g. `/volume1/docker/instapigeon`, with a folder `data` in it. Put
+your settings in `data/config.json`:
 
-Or with one command:
+```json
+{
+  "webUsername": "admin",
+  "webPassword": "choose-a-password",
+  "apiToken": "a-long-random-token-for-scripts",
+  "instagramToken": "your-access-token",
+  "instagramUserId": "your-numeric-account-id",
+  "publicBaseUrl": "https://media.example.com/instagram",
+  "timeZone": "Europe/London"
+}
+```
+
+Keep every value in quotes, the account id too. If the file is missing, the first start creates one with
+empty placeholders, each with an example in a comment above it. If a required setting is missing
+from your file, the start adds its placeholder and example at the end and leaves the rest of the file
+as it is. Lines starting with `//` are comments.
+
+Then start the container, mounting the two folders as `/data` and `/instagram`. With Compose (in
+Synology Container Manager: *Project → Create*), use
+[`examples/docker-compose.yml`](examples/docker-compose.yml). Or with one command:
 
 ```sh
 docker run -d --name instapigeon --restart unless-stopped \
   -p 8787:8787 \
-  -e WEB_PASSWORD='choose-a-password' \
-  -e API_TOKEN='a-long-random-token-for-scripts' \
-  -e INSTAGRAM_TOKEN='your-access-token' \
-  -e INSTAGRAM_USER_ID='your-numeric-account-id' \
-  -e PUBLIC_BASE_URL='https://media.example.com/instagram' \
-  -e TZ='Europe/London' \
-  -v /volume1/docker/instapigeon:/data \
-  -v /volume1/web/instagram:/public \
+  -v /volume1/docker/instapigeon/data:/data \
+  -v /volume1/web/instagram:/instagram \
   dbanky/instapigeon:latest
 ```
 
 ### 4. Open the page
 
-Go to `http://<nas>:8787` and sign in (user `admin`, your `WEB_PASSWORD`). The two pills at the top
+Go to `http://<nas>:8787` and sign in (user `admin`, your `webPassword`). The two pills at the top
 tell you whether Instagram accepted the token and whether the public folder can be reached. Both
 green: add your first post.
 
 ## Updating
 
-Pull the new image and recreate the container. The plan and the history live in `/data` and are kept.
+Pull the new image and recreate the container. Settings, plan and history live in `/data` and are kept.
+
+**From 0.1.0 to 0.1.1:** mount the public folder as `/instagram` instead of `/public`, and move the
+settings to `data/config.json`. Environment variables still work.
 
 ## Using it
 
@@ -121,22 +136,26 @@ is switched off.
 
 ## Settings
 
-All settings are environment variables. Secrets are never written to `/data` and never logged.
+Settings are read from `/data/config.json` when the service starts; restart the container after a
+change. Secrets are never logged and never shown on the page.
 
-| Variable | Required | Default | Meaning |
+| In `config.json` | Required | Default | Meaning |
 | --- | --- | --- | --- |
-| `WEB_PASSWORD` | yes | | Password for the web page, at least 8 characters. |
-| `WEB_USERNAME` | | `admin` | User name for the web page. |
-| `API_TOKEN` | | | Token for scripts (`Authorization: Bearer …`), at least 16 characters. Without it, scripts use the web login as HTTP Basic. |
-| `INSTAGRAM_TOKEN` | yes | | Access token of the Instagram account. |
-| `INSTAGRAM_USER_ID` | yes | | Numeric id of the Instagram account. |
-| `PUBLIC_BASE_URL` | yes | | Internet address of the folder mounted at `/public`. |
-| `TZ` | | `UTC` | Time zone of the calendar, e.g. `Europe/Budapest`. |
-| `PORT` | | `8787` | Port of the web page and API. |
-| `LATE_LIMIT_HOURS` | | `12` | How late a part may still be posted. |
-| `MAX_UPLOAD_MB` | | `1024` | Largest file that can be uploaded. |
-| `INSTAGRAM_API_BASE` | | by token | Tokens starting with `IG` use `graph.instagram.com`, all others `graph.facebook.com`. Set this only to override. |
-| `DATA_DIR`, `PUBLIC_DIR` | | `/data`, `/public` | Where the two folders are mounted. |
+| `webPassword` | yes | | Password for the web page, at least 8 characters. |
+| `webUsername` | | `admin` | User name for the web page. |
+| `apiToken` | | | Token for scripts (`Authorization: Bearer …`), at least 16 characters. Without it, scripts use the web login as HTTP Basic. |
+| `instagramToken` | yes | | Access token of the Instagram account. |
+| `instagramUserId` | yes | | Numeric id of the Instagram account, in quotes. |
+| `publicBaseUrl` | yes | | Internet address of the folder mounted at `/instagram`. |
+| `timeZone` | | `UTC` | Time zone of the calendar, e.g. `Europe/Budapest`. |
+| `lateLimitHours` | | `12` | How late a part may still be posted. |
+| `maxUploadMb` | | `1024` | Largest file that can be uploaded. |
+| `instagramApiBase` | | by token | Tokens starting with `IG` use `graph.instagram.com`, all others `graph.facebook.com`. Set this only to override. |
+
+Each of them can also be an environment variable, which then wins over the file: `WEB_PASSWORD`,
+`WEB_USERNAME`, `API_TOKEN`, `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID`, `PUBLIC_BASE_URL`, `TZ`,
+`LATE_LIMIT_HOURS`, `MAX_UPLOAD_MB`, `INSTAGRAM_API_BASE`. Only as environment variables: `PORT`
+(`8787`), `DATA_DIR` (`/data`) and `PUBLIC_DIR` (`/instagram`).
 
 The usual posting time and the Reel's distance from the carousel are set on the page (*Settings*).
 
@@ -151,14 +170,15 @@ The usual posting time and the Reel's distance from the carousel are set on the 
 - Media sits in the public folder only during publishing, in a folder with a random 128-bit name.
   Leftovers from a crash are removed at the next start.
 - The Instagram token is only ever sent to Instagram. It is stripped from error messages and logs.
-- Keep your `.env` out of version control and backups you share.
+- `config.json` holds your credentials in plain text. Keep the data folder private, never inside the
+  public folder, and out of version control and backups you share.
 
 ## API
 
 Everything the page does, scripts can do. The short version:
 
 ```sh
-export SCHEDULER_URL=http://nas.local:8787 SCHEDULER_TOKEN=…   # your API_TOKEN
+export SCHEDULER_URL=http://nas.local:8787 SCHEDULER_TOKEN=…   # apiToken from config.json
 ./examples/upload.sh "Title" caption.txt folder-with-files 2027-01-15
 ```
 
@@ -176,15 +196,17 @@ Details and examples: [docs/api.md](docs/api.md).
 
 ## Troubleshooting
 
+- **"Cannot start: …"** in the container's log — the message names the setting to fix in
+  `config.json`.
 - **"Instagram not connected"** — hover the pill for Instagram's answer. Usually the token is
-  wrong or expired, or `INSTAGRAM_USER_ID` belongs to another account.
-- **"Public folder problem"** — the service wrote a test file to `/public` and could not read it back
-  from `PUBLIC_BASE_URL`. Check the volume mount, the address, and the folder's permissions. A grey
+  wrong or expired, or `instagramUserId` belongs to another account.
+- **"Public folder problem"** — the service wrote a test file to `/instagram` and could not read it back
+  from `publicBaseUrl`. Check the volume mount, the address, and the folder's permissions. A grey
   pill means the service itself cannot reach that address (common behind a home router); Instagram
   still may. Publish one post to find out.
 - **A part failed with "Media could not be fetched"** — Instagram could not download the file. Open
-  `PUBLIC_BASE_URL` from a phone on mobile data to see whether the folder is really public.
-- **The times are off by hours** — set `TZ`.
+  `publicBaseUrl` from a phone on mobile data to see whether the folder is really public.
+- **The times are off by hours** — set `timeZone`.
 - **Pictures are refused** — Instagram takes JPEG only, with an aspect ratio between 4:5 and 1.91:1.
 
 ## Development
@@ -195,10 +217,10 @@ Node.js 24, no dependencies.
 npm test            # unit and API tests
 npm run check       # syntax check + secrets scan
 git config core.hooksPath .githooks   # run the secrets scan before every commit
-WEB_PASSWORD=… INSTAGRAM_TOKEN=… INSTAGRAM_USER_ID=… PUBLIC_BASE_URL=… DATA_DIR=./data PUBLIC_DIR=./public npm start
+DATA_DIR=./data PUBLIC_DIR=./public npm start   # settings in ./data/config.json
 ```
 
-`scripts/check-secrets.mjs` refuses access tokens, private keys, `.env` files and media in the
+`scripts/check-secrets.mjs` refuses access tokens, private keys, `config.json` and `.env` files, and media in the
 repository; CI runs it on every build. [Changelog](CHANGELOG.md).
 
 ## License
