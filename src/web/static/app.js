@@ -74,6 +74,20 @@ const niceMoment = (iso) => new Date(iso).toLocaleString('sv-SE', { timeZone: st
 const DATE_FIELD = { type: 'text', class: 'date-input', inputMode: 'numeric', placeholder: 'YYYY-MM-DD', pattern: '\\d{4}-\\d{2}-\\d{2}', maxLength: 10, title: 'Year-month-day, like 2026-12-24', autocomplete: 'off' };
 const TIME_FIELD = { type: 'text', class: 'time-input', inputMode: 'numeric', placeholder: 'HH:MM', pattern: '([01]\\d|2[0-3]):[0-5]\\d', maxLength: 5, title: '24-hour time, like 18:00', autocomplete: 'off' };
 
+// A time typed the short way becomes HH:MM: 2000 -> 20:00, 930 -> 09:30, 8 -> 08:00, 8.30 -> 08:30.
+// Anything that is not a time of day is left as typed, for the field to complain about.
+function tidyTime(typed) {
+  const text = typed.trim();
+  const m = /^(\d{1,2})$/.exec(text) ?? /^(\d{1,2})(\d{2})$/.exec(text) ?? /^(\d{1,2})\s*[:.,;h -]\s*(\d{2})$/i.exec(text);
+  if (!m) return typed;
+  const hours = Number(m[1]), minutes = Number(m[2] ?? 0);
+  return hours > 23 || minutes > 59 ? typed : `${pad(hours)}:${pad(minutes)}`;
+}
+// Every time field on the page, also those made later. Runs before the forms see the change.
+document.addEventListener('change', (event) => {
+  if (event.target.classList?.contains('time-input')) event.target.value = tidyTime(event.target.value);
+}, true);
+
 // --- state -----------------------------------------------------------------------------------
 
 let posts = [];

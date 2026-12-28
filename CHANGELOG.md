@@ -18,6 +18,11 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 - A location that Instagram does not accept never stops a post: the part is published without it
   and shows a warning.
 
+### Fixed
+
+- A time typed without the colon is accepted and written out: `2000` becomes `20:00`, `930`
+  becomes `09:30`, `8` becomes `08:00`.
+
 ## [0.3.1] - 2026-12-23
 
 ### Changed
