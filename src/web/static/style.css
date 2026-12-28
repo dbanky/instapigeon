@@ -188,7 +188,7 @@ input[pattern]:invalid:not(:placeholder-shown) { border-color: var(--failed); }
   .chip { min-height: 38px; padding: 6px 10px; font-size: 14px; gap: 8px; } .chip svg { width: 16px; height: 16px; }
   input[type="text"], input[type="password"], input[type="number"], textarea { font-size: 16px; }
   input[type="text"], input[type="password"], input[type="number"] { min-height: 42px; }
-  .part .when { display: flex; gap: 8px; } .part .date-input { width: auto; flex: 3; min-width: 0; } .part .time-input { width: auto; flex: 2; min-width: 0; }
+  .part .when { display: flex; gap: 8px; } .part .date-field { flex: 1; min-width: 0; } .part .date-input { width: auto; flex: 1; min-width: 0; } .part .time-input { width: 84px; flex: none; }
   .legend { gap: 6px 14px; font-size: 12.5px; }
   .history li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; padding: 10px 0; }
   .history .kind { grid-row: 1 / 3; }
@@ -269,3 +269,9 @@ ul.error-text { margin: 0; padding-left: 18px; }
 .location-results button:hover { border-color: var(--line-strong); }
 .location-results strong { display: flex; align-items: center; gap: 6px; }
 .location-results .verified { color: var(--ok); display: inline-flex; }
+
+/* a date field with its calendar button; the browser's own picker opens from the hidden field under the button */
+.date-field { display: flex; align-items: center; gap: 6px; position: relative; min-width: 0; }
+.date-field .date-input { flex: 1; min-width: 0; }
+.date-button { flex: none; }
+.date-picker { position: absolute; right: 0; bottom: 0; width: 36px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }

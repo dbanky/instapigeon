@@ -30,6 +30,7 @@ const ICONS = {
   failed: '<path d="M8 3v6"/><circle cx="8" cy="12.3" r="0.6" fill="currentColor"/>',
   publishing: '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/>',
   down: '<path d="M3 6l5 5 5-5"/>',
+  calendar: '<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 7h11M5.5 2v3M10.5 2v3"/>',
   place: '<path d="M8 14.2s4.5-4.2 4.5-7.7a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.7 4.5 7.7z"/><circle cx="8" cy="6.5" r="1.6"/>',
   log: '<path d="M3 4h10M3 8h10M3 12h6"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
@@ -71,7 +72,7 @@ const kindLabel = (part) => (part.kind === 'carousel' && part.files === 1 ? 'Pho
 // Dates are always written 2026-12-24 and times 18:00 (24 hours), whatever the browser's language.
 // A moment from the server is shown in the service's time zone, like everything on the calendar.
 const niceMoment = (iso) => new Date(iso).toLocaleString('sv-SE', { timeZone: status.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const DATE_FIELD = { type: 'text', class: 'date-input', inputMode: 'numeric', placeholder: 'YYYY-MM-DD', pattern: '\\d{4}-\\d{2}-\\d{2}', maxLength: 10, title: 'Year-month-day, like 2026-12-24', autocomplete: 'off' };
+const DATE_FIELD = { type: 'text', class: 'date-input', inputMode: 'numeric', placeholder: 'YYYY-MM-DD', pattern: '\\d{4}-\\d{2}-\\d{2}', maxLength: 14, title: 'Year-month-day, like 2026-12-24', autocomplete: 'off' };
 const TIME_FIELD = { type: 'text', class: 'time-input', inputMode: 'numeric', placeholder: 'HH:MM', pattern: '([01]\\d|2[0-3]):[0-5]\\d', maxLength: 5, title: '24-hour time, like 18:00', autocomplete: 'off' };
 
 // A time typed the short way becomes HH:MM: 2000 -> 20:00, 930 -> 09:30, 8 -> 08:00, 8.30 -> 08:30.
@@ -83,10 +84,60 @@ function tidyTime(typed) {
   const hours = Number(m[1]), minutes = Number(m[2] ?? 0);
   return hours > 23 || minutes > 59 ? typed : `${pad(hours)}:${pad(minutes)}`;
 }
-// Every time field on the page, also those made later. Runs before the forms see the change.
+// A date typed the short way becomes YYYY-MM-DD: 20270115, 270115, 2027.1.15, 2027/01/15 and
+// 15.1.2027 -> 2027-01-15. Without a year (0115, 1.15, 1-15) it is the next such day from today on.
+// Anything that is not a day of the calendar is left as typed, for the field to complain about.
+function tidyDate(typed, today) {
+  const text = typed.trim().replace(/\.$/, '');
+  const SEP = '\\s*[-./ ]\\s*';
+  const tryOn = (pattern) => new RegExp(`^${pattern}$`).exec(text);
+  let year, month, day, m;
+  if ((m = tryOn('(\\d{4})(\\d{2})(\\d{2})') ?? tryOn(`(\\d{4})${SEP}(\\d{1,2})${SEP}(\\d{1,2})`))) [, year, month, day] = m;
+  else if ((m = tryOn('(\\d{2})(\\d{2})(\\d{2})'))) [year, month, day] = [`20${m[1]}`, m[2], m[3]];
+  else if ((m = tryOn('(\\d{1,2})\\s*\\.\\s*(\\d{1,2})\\s*\\.\\s*(\\d{4})'))) [, day, month, year] = m;   // day first only with dots
+  else if ((m = tryOn('(\\d{2})(\\d{2})') ?? tryOn(`(\\d{1,2})${SEP}(\\d{1,2})`))) [, month, day] = m;
+  else return typed;
+  const real = (y) => {
+    const date = new Date(Date.UTC(y, month - 1, day));
+    return date.getUTCFullYear() === Number(y) && date.getUTCMonth() === month - 1 && date.getUTCDate() === Number(day) ? `${y}-${pad(month)}-${pad(day)}` : null;
+  };
+  if (year) return real(year) ?? typed;
+  const thisYear = Number(today.slice(0, 4));
+  const soon = real(thisYear);
+  return (soon && soon >= today ? soon : real(thisYear + 1) ?? soon) ?? typed;
+}
+const todayIs = () => status?.now.slice(0, 10) ?? new Date().toLocaleDateString('sv-SE');
+
+// Every time and date field on the page, also those made later. Runs before the forms see the change.
 document.addEventListener('change', (event) => {
-  if (event.target.classList?.contains('time-input')) event.target.value = tidyTime(event.target.value);
+  const field = event.target;
+  if (field.classList?.contains('time-input')) field.value = tidyTime(field.value);
+  if (field.classList?.contains('date-input')) field.value = tidyDate(field.value, todayIs());
 }, true);
+
+// Puts a calendar button beside a date field. It opens the browser's own date picker; the day chosen
+// there is written into the field as YYYY-MM-DD, as if it had been typed.
+function withPicker(field) {
+  const picker = el('input', { type: 'date', class: 'date-picker', tabIndex: -1, 'aria-hidden': 'true' });
+  const button = el('button', { type: 'button', class: 'icon-button date-button', title: 'Choose the day on a calendar', 'aria-label': 'Choose the day on a calendar' }, icon('calendar'));
+  button.addEventListener('click', () => {
+    picker.value = /^\d{4}-\d{2}-\d{2}$/.test(field.value) ? field.value : '';
+    picker.min = todayIs();
+    try { picker.showPicker(); } catch { picker.focus(); picker.click(); }   // older browsers
+  });
+  picker.addEventListener('change', (event) => {
+    event.stopPropagation();   // the hidden field is not part of the form; the visible one reports the change
+    if (!picker.value) return;
+    field.value = picker.value;
+    for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+  });
+  picker.addEventListener('input', (event) => event.stopPropagation());
+  const wrap = el('span', { class: 'date-field' });
+  field.replaceWith(wrap);
+  wrap.append(field, button, picker);
+  return wrap;
+}
+withPicker($('newDate'));
 
 // --- state -----------------------------------------------------------------------------------
 
@@ -332,7 +383,7 @@ function partRow(post, part) {
   const when = locked
     ? el('span', { class: 'when small muted' }, part.publishedAt ? niceMoment(part.publishedAt) : '')
     : el('span', { class: 'when row' },
-      el('input', { ...DATE_FIELD, value: part.when.slice(0, 10), 'data-kind': part.kind, 'data-field': 'date', 'aria-label': `${kindLabel(part)} date`, required: true }),
+      withPicker(el('input', { ...DATE_FIELD, value: part.when.slice(0, 10), 'data-kind': part.kind, 'data-field': 'date', 'aria-label': `${kindLabel(part)} date`, required: true })),
       el('input', { ...TIME_FIELD, value: part.when.slice(11), 'data-kind': part.kind, 'data-field': 'time', 'aria-label': `${kindLabel(part)} time`, required: true }));
   const action = part.status === 'published'
     ? (part.link ? el('a', { class: 'action do', href: part.link, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : el('span'))
