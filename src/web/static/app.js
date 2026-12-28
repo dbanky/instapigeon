@@ -115,26 +115,154 @@ document.addEventListener('change', (event) => {
   if (field.classList?.contains('date-input')) field.value = tidyDate(field.value, todayIs());
 }, true);
 
-// Puts a calendar button beside a date field. It opens the browser's own date picker; the day chosen
-// there is written into the field as YYYY-MM-DD, as if it had been typed.
+// --- choosing a day on a small calendar ------------------------------------------------------
+
+// One calendar for every date field. It opens under the field from the button beside it, and goes
+// away as soon as it has done its work or is no longer wanted: when a day is chosen, on Escape, on a
+// click or a tap anywhere else, when the focus leaves the field and the calendar, when the dialog
+// scrolls or the window changes size. It is the page's own, not the browser's date picker, so it
+// looks and closes the same way everywhere.
+const datePop = (() => {
+  const title = el('strong', { class: 'date-pop-title', 'aria-live': 'polite' });
+  const previous = el('button', { type: 'button', class: 'icon-button', 'aria-label': 'Previous month' }, icon('left'));
+  const next = el('button', { type: 'button', class: 'icon-button', 'aria-label': 'Next month' }, icon('right'));
+  const grid = el('div', { class: 'date-pop-days' });
+  const today = el('button', { type: 'button', class: 'linklike small' }, 'Today');
+  const pop = el('div', { class: 'date-pop', role: 'dialog', 'aria-label': 'Choose a day', hidden: true },
+    el('div', { class: 'date-pop-head' }, previous, title, next),
+    el('div', { class: 'date-pop-week', 'aria-hidden': 'true' }, WEEKDAYS.map((d) => el('span', {}, d.slice(0, 2)))),
+    grid,
+    el('div', { class: 'date-pop-foot' }, today));
+  let field = null, button = null;   // the date field the calendar is open for, and its button
+  let view = null;                    // { year, month } on show, month 0-11
+  let escapedAt = 0;                  // when Escape last closed the calendar
+  const key = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const isDay = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text);
+
+  function draw(focusKey) {
+    const first = new Date(view.year, view.month, 1);
+    const lead = (first.getDay() + 6) % 7;   // Monday first, like the big calendar
+    const now = todayIs();
+    const chosen = isDay(field.value) ? field.value : null;
+    title.textContent = `${MONTHS[view.month]} ${view.year}`;
+    // No way back into months that are over: a post cannot be planned in the past.
+    previous.disabled = key(new Date(view.year, view.month, 0)) < now;
+    grid.replaceChildren(...Array.from({ length: 42 }, (_, i) => {
+      const date = new Date(view.year, view.month, 1 - lead + i);
+      const k = key(date);
+      const classes = ['date-pop-day', date.getMonth() !== view.month && 'other', k === now && 'today', k === chosen && 'chosen'].filter(Boolean).join(' ');
+      return el('button', { type: 'button', class: classes, disabled: k < now, tabIndex: -1, 'data-day': k,
+        'aria-label': `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}${k === now ? ', today' : ''}`, 'aria-pressed': k === chosen ? 'true' : null }, String(date.getDate()));
+    }));
+    // One day takes part in the Tab order; the arrow keys move between the days.
+    const target = grid.querySelector(`[data-day="${focusKey}"]:not(:disabled)`) ?? grid.querySelector('.chosen:not(:disabled)')
+      ?? grid.querySelector('.today') ?? grid.querySelector('.date-pop-day:not(.other):not(:disabled)') ?? grid.querySelector('.date-pop-day:not(:disabled)');
+    if (target) target.tabIndex = 0;
+    return target;
+  }
+
+  // Under the field; above it when there is no room below; never off the edge of the window.
+  function place() {
+    const box = field.closest('.date-field').getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = pop;
+    const below = box.bottom + 6;
+    const top = below + height <= innerHeight - 8 ? below : Math.max(8, box.top - 6 - height);
+    pop.style.top = `${top}px`;
+    pop.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
+  }
+
+  function open(forField, fromButton) {
+    if (field) close();
+    field = forField; button = fromButton;
+    const start = isDay(field.value) && field.value >= todayIs() ? field.value : todayIs();
+    view = { year: Number(start.slice(0, 4)), month: Number(start.slice(5, 7)) - 1 };
+    (field.closest('dialog') ?? document.body).append(pop);   // inside the open dialog, or it would lie under it
+    pop.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const target = draw(start);
+    place();
+    target?.focus({ preventScroll: true });
+  }
+
+  function close({ refocus = false } = {}) {
+    if (!field) return;
+    pop.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    const back = field;
+    field = null; button = null;
+    if (refocus) back.focus({ preventScroll: true });
+  }
+
+  function choose(day) {
+    const target = field;
+    close({ refocus: true });
+    if (target.value === day) return;
+    target.value = day;
+    for (const type of ['input', 'change']) target.dispatchEvent(new Event(type, { bubbles: true }));
+  }
+
+  function turn(by, focusKey) {
+    const date = new Date(view.year, view.month + by, 1);
+    view = { year: date.getFullYear(), month: date.getMonth() };
+    return draw(focusKey);
+  }
+
+  previous.addEventListener('click', () => turn(-1));
+  next.addEventListener('click', () => turn(1));
+  today.addEventListener('click', () => choose(todayIs()));
+  grid.addEventListener('click', (event) => {
+    const day = event.target.closest('.date-pop-day');
+    if (day && !day.disabled) choose(day.dataset.day);
+  });
+  // Arrow keys walk the days, also into the next month; Page Up and Page Down turn the month.
+  grid.addEventListener('keydown', (event) => {
+    const from = event.target.dataset?.day;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+    const months = { PageUp: -1, PageDown: 1 }[event.key];
+    if (!from || (step === undefined && months === undefined)) return;
+    event.preventDefault();
+    const [y, m, d] = from.split('-').map(Number);
+    const to = months === undefined ? new Date(y, m - 1, d + step) : new Date(y, m - 1 + months, Math.min(d, new Date(y, m + months, 0).getDate()));
+    if (key(to) < todayIs()) return;
+    const inView = to.getFullYear() === view.year && to.getMonth() === view.month;
+    if (!inView) view = { year: to.getFullYear(), month: to.getMonth() };
+    draw(key(to))?.focus({ preventScroll: true });
+  });
+  // Stops being wanted: Escape, a click elsewhere, the focus going elsewhere, scrolling, resizing.
+  const inside = (node) => pop.contains(node) || Boolean(field?.closest('.date-field').contains(node));
+  document.addEventListener('keydown', (event) => {
+    if (!field || event.key !== 'Escape') return;
+    event.preventDefault();      // only the calendar closes, not the dialog behind it
+    event.stopPropagation();
+    escapedAt = Date.now();
+    close({ refocus: true });
+  }, true);
+  document.addEventListener('pointerdown', (event) => { if (field && !inside(event.target)) close(); }, true);
+  document.addEventListener('focusin', (event) => { if (field && !inside(event.target)) close(); });
+  document.addEventListener('scroll', (event) => { if (field && !pop.contains(event.target)) close(); }, true);
+  addEventListener('resize', () => close());
+  // Typing a date by hand is the other way to give one: the calendar steps aside.
+  document.addEventListener('input', (event) => { if (field && event.target === field) close(); });
+  // A dialog that closes (Save, the cross) takes its calendar with it; Escape was the calendar's.
+  document.addEventListener('close', () => close(), true);
+  document.addEventListener('cancel', (event) => {
+    if (field || Date.now() - escapedAt < 400) { event.preventDefault(); close({ refocus: true }); }
+  }, true);
+
+  return {
+    get isOpen() { return field !== null; },
+    toggle: (forField, fromButton) => (field === forField ? close({ refocus: true }) : open(forField, fromButton)),
+  };
+})();
+
+// Puts a calendar button beside a date field. The day chosen on the calendar is written into the
+// field as YYYY-MM-DD, as if it had been typed.
 function withPicker(field) {
-  const picker = el('input', { type: 'date', class: 'date-picker', tabIndex: -1, 'aria-hidden': 'true' });
-  const button = el('button', { type: 'button', class: 'icon-button date-button', title: 'Choose the day on a calendar', 'aria-label': 'Choose the day on a calendar' }, icon('calendar'));
-  button.addEventListener('click', () => {
-    picker.value = /^\d{4}-\d{2}-\d{2}$/.test(field.value) ? field.value : '';
-    picker.min = todayIs();
-    try { picker.showPicker(); } catch { picker.focus(); picker.click(); }   // older browsers
-  });
-  picker.addEventListener('change', (event) => {
-    event.stopPropagation();   // the hidden field is not part of the form; the visible one reports the change
-    if (!picker.value) return;
-    field.value = picker.value;
-    for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
-  });
-  picker.addEventListener('input', (event) => event.stopPropagation());
+  const button = el('button', { type: 'button', class: 'icon-button date-button', title: 'Choose the day on a calendar', 'aria-label': 'Choose the day on a calendar', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('calendar'));
+  button.addEventListener('click', () => datePop.toggle(field, button));
   const wrap = el('span', { class: 'date-field' });
   field.replaceWith(wrap);
-  wrap.append(field, button, picker);
+  wrap.append(field, button);
   return wrap;
 }
 withPicker($('newDate'));
@@ -160,7 +288,7 @@ async function refresh({ fresh = false } = {}) {
   renderHistory();
   // The open dialog follows the service (a part turns "published"), but never while it holds changes
   // that are not saved yet: those would be lost.
-  if (openId && $('postDialog').open && !postEdited) {
+  if (openId && $('postDialog').open && !postEdited && !datePop.isOpen) {
     const post = posts.find((p) => p.id === openId);
     if (post) fillPost(post);
   }

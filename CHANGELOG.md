@@ -7,6 +7,16 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
+### Fixed
+
+- **The date picker goes away when it should.** It stayed open after a day was chosen. It is now
+  the page's own small calendar, the same in every browser: it closes when a day is chosen, on
+  Escape (without closing the dialog behind it), on a click or tap anywhere else, when the focus
+  leaves the field, and when the dialog scrolls. Days that are over cannot be chosen; the arrow
+  keys walk the days, Page Up and Page Down turn the month.
+
 ## [0.5.0] - 2026-12-28
 
 ### Changed
