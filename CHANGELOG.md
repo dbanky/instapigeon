@@ -7,7 +7,7 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-27
+## [0.4.0] - 2026-12-28
 
 ### Added
 
@@ -17,7 +17,6 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
   `PATCH /api/posts/:id`, and `GET /api/locations?q=…` to find a place.
 - A location that Instagram does not accept never stops a post: the part is published without it
   and shows a warning.
-
 - Every date field has a calendar button that opens the browser's date picker.
 
 ### Fixed
