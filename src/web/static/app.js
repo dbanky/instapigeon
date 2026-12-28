@@ -295,81 +295,21 @@ function renderHistory() {
       : el('span', { class: 'history-link muted' }, 'no link'))));
 }
 
-// --- location --------------------------------------------------------------------------------
-
-// The place a post is tagged with: the chosen one, with a way to take it off, and a search to choose
-// another. Instagram knows a place by an id; the search finds it by name, and an id that is already
-// known can be typed in directly. `changed` runs when the owner chooses or removes a place.
-function locationField(host, changed = () => {}) {
-  let chosen = null;
-  let locked = false;
-  const current = el('div', { class: 'location-current' });
-  const query = el('input', { type: 'text', maxLength: 100, placeholder: 'Place name or location id', autocomplete: 'off', 'aria-label': 'Search for a location' });
-  const button = el('button', { type: 'button', class: 'action' }, 'Search');
-  const results = el('ul', { class: 'location-results', hidden: true });
-  const message = el('p', { class: 'muted small', 'aria-live': 'polite' });
-  const hint = 'Goes on the photo, the carousel and the Reel. Instagram takes no location on a Story that is posted for you.';
-
-  function show() {
-    current.replaceChildren(icon('place'), chosen
-      ? el('span', { class: 'location-name' }, chosen.name || 'Location', el('span', { class: 'muted small' }, ` · id ${chosen.id}`))
-      : el('span', { class: 'muted' }, 'No location'));
-    if (chosen && !locked) current.append(el('button', { type: 'button', class: 'linklike small', on: { click: () => choose(null) } }, 'Remove'));
-    search.hidden = locked;
-    message.hidden = locked;
-  }
-  function choose(place) {
-    chosen = place;
-    results.hidden = true;
-    query.value = '';
-    message.textContent = hint;
-    show();
-    changed();
-  }
-  async function find() {
-    const text = query.value.trim();
-    if (!text) return;
-    if (/^\d+$/.test(text)) return choose({ id: text, name: '' });   // an id that is already known
-    button.disabled = true;
-    message.textContent = 'Searching…';
-    try {
-      const { locations } = await api('GET', `/api/locations?q=${encodeURIComponent(text)}`);
-      results.replaceChildren(...locations.map((place) => el('li', {}, el('button', { type: 'button', on: { click: () => choose({ id: place.id, name: place.name }) } },
-        el('strong', {}, place.name, place.verified ? el('span', { class: 'verified', title: 'Verified Page' }, icon('published')) : null),
-        el('span', { class: 'muted small' }, place.where || 'no address given')))));
-      results.hidden = !locations.length;
-      message.textContent = locations.length ? 'Choose the place that is meant.' : 'Instagram knows no place with an address by that name. Try another spelling, or the name in the local language.';
-    } catch (error) {
-      results.hidden = true;
-      message.textContent = error.message;
-    } finally { button.disabled = false; }
-  }
-  button.addEventListener('click', find);
-  query.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); find(); } });   // Enter searches; it does not save the post
-
-  const search = el('div', { class: 'row location-search' }, query, button);
-  host.replaceChildren(el('span', { class: 'location-label' }, 'Location'), current, search, results, message);
-  message.textContent = hint;
-  show();
-  return {
-    get: () => chosen,
-    // Shows the place of a post; `lock` when it can no longer change.
-    set(place, lock = false) {
-      chosen = place ? { id: place.id, name: place.name ?? '' } : null;
-      locked = lock;
-      results.hidden = true;
-      query.value = '';
-      message.textContent = hint;
-      show();
-    },
-  };
-}
-const sameLocation = (a, b) => (a?.id ?? '') === (b?.id ?? '') && (a?.name ?? '') === (b?.name ?? '');
-
 // --- the post dialog -------------------------------------------------------------------------
 
-const postLocation = locationField($('postLocation'), () => { postEdited = true; });
-const newLocation = locationField($('newLocation'));
+// The place a post is tagged with. It is set through the API only (see docs/api.md); the page shows
+// it, so that what goes out with the photo, the carousel and the Reel can be seen before it does.
+function showLocation(post) {
+  const place = post.location;
+  $('postLocation').hidden = !place;
+  if (!place) return;
+  $('postLocation').replaceChildren(el('span', { class: 'location-label' }, 'Location'),
+    el('div', { class: 'location-current' }, icon('place'),
+      el('span', { class: 'location-name' }, place.name || 'Location'), el('span', { class: 'muted small' }, `id ${place.id}`)),
+    el('p', { class: 'muted small' }, post.state === 'done'
+      ? 'The parts that carry it say so below. Instagram takes no location on a Story.'
+      : 'Goes on the photo, the carousel and the Reel. Instagram takes no location on a Story that is posted for you.'));
+}
 
 function partRow(post, part) {
   const state = stateOf(part);
@@ -410,7 +350,7 @@ function fillPost(post) {
       : el('img', { src, alt: file.alt || file.name, loading: 'lazy' });
   }));
   $('postMedia').hidden = !post.files.length;
-  postLocation.set(post.location, done || post.parts.some((p) => p.status === 'publishing'));
+  showLocation(post);
   $('postParts').replaceChildren(...post.parts.map((part) => partRow(post, part)));
   $('postSave').hidden = done;
   setMessage('postMessage', done ? 'Published. The pictures and video are no longer stored.' : '');
@@ -436,7 +376,6 @@ async function savePost() {
   const changes = {};
   if ($('postTitle').value !== post.title) changes.title = $('postTitle').value;
   if (!$('postCaption').readOnly && $('postCaption').value !== post.caption) changes.caption = $('postCaption').value;
-  if (!sameLocation(postLocation.get(), post.location)) changes.location = postLocation.get();
   for (const part of post.parts) {
     if (part.status === 'published' || part.status === 'publishing') continue;
     const field = (name) => $('postParts').querySelector(`[data-kind="${part.kind}"][data-field="${name}"]`);
@@ -484,7 +423,6 @@ $('postDelete').addEventListener('click', async () => {
 
 $('newPost').addEventListener('click', () => {
   $('newForm').reset();
-  newLocation.set(null);
   setMessage('newMessage', '');
   $('newDialog').showModal();
 });
@@ -496,7 +434,7 @@ $('newForm').addEventListener('submit', async (event) => {
   button.disabled = true;
   let id = null;
   try {
-    const post = await api('POST', '/api/posts', { title: $('newTitle').value, caption: $('newCaption').value, location: newLocation.get() });
+    const post = await api('POST', '/api/posts', { title: $('newTitle').value, caption: $('newCaption').value });
     id = post.id;
     for (const [i, file] of files.entries()) {
       setMessage('newMessage', `Uploading ${i + 1} of ${files.length}: ${file.name}`);

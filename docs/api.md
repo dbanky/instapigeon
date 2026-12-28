@@ -34,9 +34,9 @@ passwords) or 502 (Instagram refused a search). Times are local wall-clock times
 A part's `status` is `scheduled`, `publishing`, `published` (with `publishedAt` and `link`) or
 `failed` (with `error`).
 
-`location` is the place the post is tagged with, or `null`. Its `id` is what Instagram knows the place
-by (the id of a Facebook Page that has an address; find it with `GET /api/locations`); `name` is only
-what the page shows. It goes on the photo, the carousel and the Reel. **A Story gets none**: Instagram's
+`location` is the place the post is tagged with, or `null`. It can be set only here, through the
+API; the web page shows it. Its `id` is what Instagram knows the place by (the id of a Facebook Page
+that has an address); `name` is only what the page shows. It goes on the photo, the carousel and the Reel. **A Story gets none**: Instagram's
 API takes no location on Stories. A published part carries the `location` it went out with. If
 Instagram refuses the place, the part is published without it and carries a `warning` that says so.
 
@@ -108,9 +108,10 @@ Pages that have an address, because Instagram accepts no others.
                   "link": "https://www.facebook.com/…", "verified": true }] }
 ```
 
-If Instagram refuses the search, the answer is 502 with its reason. The usual one: the app behind
-the access token lacks the feature *Page Public Metadata Access*. An id you already know works
-without the search.
+If Instagram refuses the search, the answer is 502 with its reason. **That is the usual case**:
+Meta answers `Authorization Error` unless the app behind the access token has the feature *Page
+Public Metadata Access* (App Review and business verification). A Facebook user token of an app
+without the feature is refused as well. An id you already know works without the search.
 
 ### `POST /api/posts/:id/(carousel|reel|story)/publish` → 202
 

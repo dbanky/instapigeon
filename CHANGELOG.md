@@ -7,6 +7,17 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+### Changed
+
+- **A location is set through the API only.** The Location field with its search is gone from the
+  *New post* and the post dialog: the search is Meta's Pages Search, which Meta refuses to nearly
+  every token (`Authorization Error` without the app feature *Page Public Metadata Access*), so
+  the field could not do its work. `location` on `POST /api/posts` and `PATCH /api/posts/:id`
+  works as before, and the post dialog shows the location a post has. The README and the API
+  documentation say what the search needs.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

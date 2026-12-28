@@ -109,10 +109,17 @@ settings.
 **Change it.** Click any entry on the calendar. Every part has its own switch, date and time, and a
 *Post now* button.
 
-**Give it a location.** In either dialog, search for the place by name and choose it from the list,
-or type the location id if you know it. The photo, the carousel and the Reel are tagged with it.
-A Story is not: Instagram takes no location on Stories that are posted through its API. The search
-is Instagram's own; if it refuses (see [Troubleshooting](#troubleshooting)), ids still work.
+**Location.** A post can be tagged with a place, **through the API only**: send `location` (the
+id Instagram knows the place by, and a name for the page) when the post is created or with a later
+`PATCH`; see [docs/api.md](docs/api.md). The page shows the location of a post in its dialog, and
+which parts went out with it. The photo, the carousel and the Reel are tagged; a Story is not,
+because Instagram takes no location on Stories that are posted through its API.
+
+Why not on the page: a place has to be given by its id, and finding the id by name needs Meta's
+*Pages Search*, which Meta opens only to apps with the feature *Page Public Metadata Access* (App
+Review and business verification). The token that posts is normally refused (`Authorization
+Error`), and so is a Facebook user token of an app without that feature (tried in December 2026).
+A script that already knows the ids is not affected.
 
 ![A post](docs/post.png)
 
@@ -219,10 +226,9 @@ Details and examples: [docs/api.md](docs/api.md).
   still may. Publish one post to find out.
 - **A part failed with "Media could not be fetched"** — Instagram could not download the file. Open
   `publicBaseUrl` from a phone on mobile data to see whether the folder is really public.
-- **The location search answers with an error** — the search is Instagram's Pages Search, and
-  Meta gives it only to apps with the feature *Page Public Metadata Access* (app dashboard → App
-  Review → Permissions and Features). Without it, type the location id itself: it is the id of the
-  place's Facebook Page, shown on that Page under *About* → *Page transparency*.
+- **`GET /api/locations` answers 502 with "Authorization Error"** — the search is Meta's Pages
+  Search, and Meta gives it only to apps with the feature *Page Public Metadata Access* (app
+  dashboard → App Review → Permissions and Features). Without it, send the location id itself.
 - **A post went out without its location** — Instagram refused the place; the reason is on the
   post. Only Pages with an address count as places. Choose another one for the next posts.
 - **The times are off by hours** — set `timeZone`.
