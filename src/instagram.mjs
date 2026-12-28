@@ -49,14 +49,33 @@ export function createInstagram({ token, userId, apiBase, fetch = globalThis.fet
       return row ? { used: row.quota_usage, limit: row.config?.quota_total ?? null } : null;
     },
 
-    picture: ({ url, alt, caption, inCarousel = false }) => container({
+    // `locationId` tags the post with a place: a photo, a carousel as a whole, a Reel. Instagram takes
+    // none on a picture inside a carousel, and none on a Story.
+    picture: ({ url, alt, caption, locationId, inCarousel = false }) => container({
       image_url: url,
       ...(alt && { alt_text: alt.slice(0, 1000) }),
-      ...(inCarousel ? { is_carousel_item: 'true' } : { caption: caption ?? '' }),
+      ...(inCarousel ? { is_carousel_item: 'true' } : { caption: caption ?? '', ...(locationId && { location_id: locationId }) }),
     }),
-    carousel: ({ children, caption }) => container({ media_type: 'CAROUSEL', children: children.join(','), caption: caption ?? '' }),
-    reel: ({ url, caption }) => container({ media_type: 'REELS', video_url: url, caption: caption ?? '', share_to_feed: 'true' }),
+    carousel: ({ children, caption, locationId }) => container({ media_type: 'CAROUSEL', children: children.join(','), caption: caption ?? '', ...(locationId && { location_id: locationId }) }),
+    reel: ({ url, caption, locationId }) => container({ media_type: 'REELS', video_url: url, caption: caption ?? '', share_to_feed: 'true', ...(locationId && { location_id: locationId }) }),
     story: ({ url, video }) => container({ media_type: 'STORIES', ...(video ? { video_url: url } : { image_url: url }) }),
+
+    // Places a post can be tagged with, by name. To Instagram a location is a Facebook Page that has
+    // an address or a position on the map; Pages without one are left out, because Instagram refuses
+    // them. [{ id, name, where, link, verified }]
+    async locations(query) {
+      const data = await call('GET', 'pages/search', { q: query, fields: 'id,name,location,link,verification_status' });
+      return (data?.data ?? []).filter((page) => page.id && page.location).map((page) => {
+        const { street, city, state, country } = page.location;
+        return {
+          id: String(page.id),
+          name: page.name ?? '',
+          where: [street, city, state, country].filter(Boolean).join(', '),
+          link: page.link ?? '',
+          verified: page.verification_status === 'blue_verified',
+        };
+      });
+    },
 
     // 'FINISHED', 'IN_PROGRESS', 'ERROR', 'EXPIRED' or 'PUBLISHED', with Instagram's own explanation.
     async state(containerId) {

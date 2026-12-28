@@ -5,6 +5,10 @@
 //   reel      the video
 //   story     the same video (or a picture) as a 24-hour Story
 // Each part has its own time, can be switched off, and is published on its own.
+//
+// A post can carry a location: { id, name }. The id is what Instagram tags the photo, carousel and
+// Reel with (the id of a Facebook Page that has an address); the name is only what the page shows.
+// Stories get none: Instagram's API takes no location on a Story.
 
 import { randomBytes } from 'node:crypto';
 import { addDays, dayOf, isDay, isStamp, stamp, addHours } from './time.mjs';
@@ -36,11 +40,27 @@ function text(value, what, max) {
   return value;
 }
 
-export function newPost({ title, caption, alt } = {}, now = new Date()) {
+// A location as it is stored: { id, name }, or null for none.
+// Takes { id, name? }, a bare id, or null / '' to remove it.
+export function checkLocation(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const given = typeof value === 'object' && !Array.isArray(value) ? value : { id: value };
+  const id = typeof given.id === 'number' ? String(given.id) : given.id;
+  if (typeof id !== 'string' || !/^\d{1,32}$/.test(id.trim())) {
+    throw new PostError('location needs the id Instagram knows the place by, digits only: { "id": "110774245616525", "name": "Paris, France" }.');
+  }
+  return { id: id.trim(), name: text(given.name, 'The name of the location', 120).trim() };
+}
+
+// The kinds of part that Instagram tags with a location.
+export const takesLocation = (kind) => kind !== 'story';
+
+export function newPost({ title, caption, alt, location } = {}, now = new Date()) {
   const post = {
     id: randomBytes(6).toString('hex'),
     title: text(title, 'The title', 120).trim() || 'Untitled',
     caption: text(caption, 'The caption', MAX_CAPTION),
+    location: checkLocation(location),
     state: 'draft',            // draft (uploading) -> scheduled -> done (history, media deleted)
     createdAt: now.toISOString(),
     files: [],                 // { name, type, size, alt }
@@ -169,7 +189,15 @@ export function editPart(post, kind, changes, now = new Date()) {
   return part;
 }
 
-export function editText(post, { title, caption }) {
+export function editText(post, { title, caption, location }) {
+  if (location !== undefined) {
+    const next = checkLocation(location);
+    if (next?.id !== post.location?.id || next?.name !== post.location?.name) {
+      if (post.state === 'done') throw new PostError('This post is already published.');
+      if (post.parts.some((p) => p.status === 'publishing')) throw new PostError('The location cannot change while a part is being published.');
+      post.location = next;
+    }
+  }
   if (title !== undefined) post.title = text(title, 'The title', 120).trim() || 'Untitled';
   if (caption !== undefined) {
     if (post.parts.some((p) => p.status === 'published' || p.status === 'publishing')) {
@@ -191,11 +219,14 @@ export function view(post) {
     id: post.id,
     title: post.title,
     caption: post.caption,
+    location: post.location ?? null,
     state: post.state,
     createdAt: post.createdAt,
     files: post.state === 'done' ? [] : post.files.map(({ name, type, size, alt, seconds }) => ({ name, type, size, alt, ...(seconds && { seconds }) })),
-    parts: post.parts.map(({ kind, enabled, when, status, files, publishedAt, link, error, note }) => ({
+    // location: the place this part was published with; warning: what did not go as planned, although it is out.
+    parts: post.parts.map(({ kind, enabled, when, status, files, publishedAt, link, error, note, location, warning }) => ({
       kind, enabled, when, status, files: files.length, ...(note && { note }), ...(publishedAt && { publishedAt }), ...(link && { link }), ...(error && { error }),
+      ...(location && { location }), ...(warning && { warning }),
     })),
   };
 }

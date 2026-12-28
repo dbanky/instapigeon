@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostError, addFile, checkFileName, editPart, editText, firstFreeDay, isFinished, newPost, schedulePost, view } from '../src/posts.mjs';
+import { PostError, addFile, checkFileName, checkLocation, editPart, editText, firstFreeDay, isFinished, newPost, schedulePost, view } from '../src/posts.mjs';
 
 const settings = { time: '18:00', reelOffsetHours: 24 };
 const noon = new Date(2026, 11, 22, 12, 0);   // 22 December 2026, 12:00 local
@@ -157,4 +157,32 @@ test('a gap that crosses midnight keeps the Reel\'s day free as well', () => {
   assert.equal(second.parts[0].when, '2026-12-24T23:00');
   assert.equal(second.parts[1].when, '2026-12-25T01:00');
   assert.equal(schedulePost(draft(), { date: '2026-12-31' }, { settings: { time: '18:00', reelOffsetHours: 48 }, now: noon }).parts[1].when, '2027-01-02T18:00');
+});
+
+test('a location is an id with a name for the page; it can be set, changed and removed until the post is history', () => {
+  assert.deepEqual(checkLocation({ id: ' 4242 ', name: ' Old Lighthouse ' }), { id: '4242', name: 'Old Lighthouse' });
+  assert.deepEqual(checkLocation('4242'), { id: '4242', name: '' });
+  assert.deepEqual(checkLocation(4242), { id: '4242', name: '' });
+  for (const none of [null, undefined, '']) assert.equal(checkLocation(none), null);
+  for (const bad of ['Old Lighthouse', { name: 'Old Lighthouse' }, { id: '12 34' }, { id: '4242', name: 5 }, [], true]) assert.throws(() => checkLocation(bad), PostError, JSON.stringify(bad));
+
+  assert.equal(newPost({}).location, null);
+  const post = draft();
+  editText(post, { location: { id: '4242', name: 'Old Lighthouse' } });
+  schedulePost(post, {}, { settings, now: noon });
+  assert.deepEqual(view(post).location, { id: '4242', name: 'Old Lighthouse' });
+  editText(post, { title: 'Other title' });
+  assert.deepEqual(post.location, { id: '4242', name: 'Old Lighthouse' }, 'other changes leave it alone');
+
+  post.parts[0].status = 'published';
+  editText(post, { location: { id: '77', name: 'Harbour' } });   // the Reel is still to come
+  assert.equal(post.location.id, '77');
+  post.parts[1].status = 'publishing';
+  assert.throws(() => editText(post, { location: null }), /being published/);
+  editText(post, { location: { id: '77', name: 'Harbour' } });   // the same again is no change
+  post.parts[1].status = 'scheduled';
+  editText(post, { location: null });
+  assert.equal(post.location, null);
+  post.state = 'done';
+  assert.throws(() => editText(post, { location: '4242' }), /already published/);
 });

@@ -109,6 +109,11 @@ settings.
 **Change it.** Click any entry on the calendar. Every part has its own switch, date and time, and a
 *Post now* button.
 
+**Give it a location.** In either dialog, search for the place by name and choose it from the list,
+or type the location id if you know it. The photo, the carousel and the Reel are tagged with it.
+A Story is not: Instagram takes no location on Stories that are posted through its API. The search
+is Instagram's own; if it refuses (see [Troubleshooting](#troubleshooting)), ids still work.
+
 ![A post](docs/post.png)
 
 **What the colours mean.** Blue is planned, green is published, red needs you. A struck-through entry
@@ -117,6 +122,8 @@ is switched off.
 **Rules the service follows**
 
 - A Story is switched off for videos longer than 60 seconds, because Instagram refuses them.
+- A location that Instagram does not accept never stops a post: it goes out without the location,
+  and the post says so.
 - A part that fails is **not retried by itself**: it turns red with Instagram's reason, and stays
   until you give it a new time or press *Post now*. Nothing is ever posted twice behind your back.
 - A part that is more than 12 hours late (the NAS was off) is marked *missed* instead of being
@@ -189,10 +196,11 @@ export SCHEDULER_URL=http://nas.local:8787 SCHEDULER_TOKEN=…   # apiToken from
 
 | | |
 | --- | --- |
-| `POST /api/posts` | create a post (`title`, `caption`, `alt`) |
+| `POST /api/posts` | create a post (`title`, `caption`, `alt`, `location`) |
 | `PUT /api/posts/:id/files/:name` | upload one picture or video (the file is the request body) |
 | `POST /api/posts/:id/schedule` | put it on the calendar (`date`, or a time per part) |
-| `PATCH /api/posts/:id` | change text, times, switches |
+| `PATCH /api/posts/:id` | change text, location, times, switches |
+| `GET /api/locations?q=…` | find the id of a place by its name |
 | `POST /api/posts/:id/:part/publish` | post one part now |
 | `GET /api/posts` · `GET /api/posts/:id` · `DELETE /api/posts/:id` | read, remove |
 | `GET /api/status` · `PUT /api/settings` · `PUT /api/config` · `GET /healthz` | state, posting defaults, connection settings and login, health |
@@ -211,6 +219,12 @@ Details and examples: [docs/api.md](docs/api.md).
   still may. Publish one post to find out.
 - **A part failed with "Media could not be fetched"** — Instagram could not download the file. Open
   `publicBaseUrl` from a phone on mobile data to see whether the folder is really public.
+- **The location search answers with an error** — the search is Instagram's Pages Search, and
+  Meta gives it only to apps with the feature *Page Public Metadata Access* (app dashboard → App
+  Review → Permissions and Features). Without it, type the location id itself: it is the id of the
+  place's Facebook Page, shown on that Page under *About* → *Page transparency*.
+- **A post went out without its location** — Instagram refused the place; the reason is on the
+  post. Only Pages with an address count as places. Choose another one for the next posts.
 - **The times are off by hours** — set `timeZone`.
 - **Pictures are refused** — Instagram takes JPEG only, with an aspect ratio between 4:5 and 1.91:1.
 

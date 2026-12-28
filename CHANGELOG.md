@@ -7,6 +7,17 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Added
+
+- **A post can have a location.** Search for the place by name in the *New post* or the post dialog,
+  or type its location id. The photo, the carousel and the Reel are tagged with it. A Story is not:
+  Instagram's API takes no location on Stories. In the API: `location` on `POST /api/posts` and
+  `PATCH /api/posts/:id`, and `GET /api/locations?q=…` to find a place.
+- A location that Instagram does not accept never stops a post: the part is published without it
+  and shows a warning.
+
 ## [0.3.1] - 2026-12-23
 
 ### Changed

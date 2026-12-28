@@ -21,13 +21,15 @@ export function putMedia(dataDir, postId, names) {
   for (const name of names) writeFileSync(join(dir, name), /\.jpe?g$/i.test(name) ? JPEG : MP4);
 }
 
-// Remembers every call; `fail` makes one method throw; `states` are answered in turn by state().
+// Remembers every call; `fail` makes one method throw (always, or when its function returns an
+// error for the arguments); `states` are answered in turn by state().
 export function fakeInstagram({ fail = {}, states = [] } = {}) {
   const calls = [];
   let n = 0;
   const record = (name, value) => async (args) => {
     calls.push({ name, args });
-    if (fail[name]) throw fail[name];
+    const problem = typeof fail[name] === 'function' ? fail[name](args) : fail[name];
+    if (problem) throw problem;
     return typeof value === 'function' ? value(args) : value;
   };
   return {
@@ -41,5 +43,6 @@ export function fakeInstagram({ fail = {}, states = [] } = {}) {
     state: record('state', () => states.shift() ?? { code: 'FINISHED', detail: '' }),
     publish: record('publish', (id) => `media-of-${id}`),
     link: record('link', (id) => `https://instagram.test/${id}`),
+    locations: record('locations', (query) => [{ id: '4242', name: `${query} (the place)`, where: 'Somewhere, Country', link: '', verified: true }]),
   };
 }

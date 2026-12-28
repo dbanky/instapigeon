@@ -6,6 +6,7 @@ import { dirname, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { ConfigError } from '../config.mjs';
+import { InstagramError } from '../instagram.mjs';
 import { videoSeconds } from '../mp4.mjs';
 import { hashPassword } from '../password.mjs';
 import { PostError, KINDS, addFile, checkFileName, editPart, editText, newPost, schedulePost, view } from '../posts.mjs';
@@ -199,6 +200,17 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       try { return send(res, 200, store.setSettings(await readJson(req))); } catch (e) {
         if (e instanceof RangeError) throw new HttpError(400, e.message);
         throw e;
+      }
+    }
+
+    // Places to tag a post with, by name. Instagram's own search; what it refuses is said in its words.
+    if (path === '/api/locations' && method === 'GET') {
+      const q = (query.get('q') ?? '').trim();
+      if (!q) throw new HttpError(400, 'Give the name of a place: /api/locations?q=Eiffel+Tower');
+      if (q.length > 100) throw new HttpError(400, 'The name of the place is too long.');
+      try { return send(res, 200, { locations: await instagram.locations(q) }); } catch (error) {
+        if (error instanceof InstagramError) throw new HttpError(502, `Instagram did not answer the search: ${error.message}`);
+        throw error;
       }
     }
 

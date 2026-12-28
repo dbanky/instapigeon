@@ -7,8 +7,8 @@ Base address: `http://<host>:8787`. Every call except `/healthz` needs a login, 
 - the session cookie of the web page
 
 Bodies and answers are JSON, except file uploads. Errors look like `{"error": "what went wrong"}`
-with status 400 (bad request), 401 (no login), 404, 409, 413 (file too large) or 429 (too many wrong
-passwords). Times are local wall-clock times in the service's time zone (`timeZone`), written
+with status 400 (bad request), 401 (no login), 404, 409, 413 (file too large), 429 (too many wrong
+passwords) or 502 (Instagram refused a search). Times are local wall-clock times in the service's time zone (`timeZone`), written
 `2027-01-15T18:00`.
 
 ## A post
@@ -18,6 +18,7 @@ passwords). Times are local wall-clock times in the service's time zone (`timeZo
   "id": "621277e3e342",
   "title": "Autumn menu",
   "caption": "The text under the post …",
+  "location": { "id": "110774245616525", "name": "Old Lighthouse" },
   "state": "scheduled",
   "files": [{ "name": "01.jpg", "type": "image", "size": 412345, "alt": "…" },
             { "name": "reel.mp4", "type": "video", "size": 28123456, "alt": "", "seconds": 55.5 }],
@@ -33,15 +34,23 @@ passwords). Times are local wall-clock times in the service's time zone (`timeZo
 A part's `status` is `scheduled`, `publishing`, `published` (with `publishedAt` and `link`) or
 `failed` (with `error`).
 
+`location` is the place the post is tagged with, or `null`. Its `id` is what Instagram knows the place
+by (the id of a Facebook Page that has an address; find it with `GET /api/locations`); `name` is only
+what the page shows. It goes on the photo, the carousel and the Reel. **A Story gets none**: Instagram's
+API takes no location on Stories. A published part carries the `location` it went out with. If
+Instagram refuses the place, the part is published without it and carries a `warning` that says so.
+
 ## Calls
 
 ### `POST /api/posts` → 201
 
 ```json
-{ "title": "Autumn menu", "caption": "…", "alt": { "01.jpg": "Description of the picture" } }
+{ "title": "Autumn menu", "caption": "…", "alt": { "01.jpg": "Description of the picture" },
+  "location": { "id": "110774245616525", "name": "Old Lighthouse" } }
 ```
 
-All fields are optional. `alt` gives pictures their alternative text by file name.
+All fields are optional. `alt` gives pictures their alternative text by file name. `location` needs
+only the `id`; a bare id (`"location": "110774245616525"`) works too.
 
 ### `PUT /api/posts/:id/files/:name` → 201
 
@@ -78,14 +87,30 @@ when the video is longer than 60 seconds.
 
 ### `PATCH /api/posts/:id` → the post
 
-Any of `title`, `caption`, and per part `{ "when": …, "enabled": … }`:
+Any of `title`, `caption`, `location`, and per part `{ "when": …, "enabled": … }`:
 
 ```json
-{ "reel": { "when": "2027-01-18T18:00" }, "story": { "enabled": false } }
+{ "reel": { "when": "2027-01-18T18:00" }, "story": { "enabled": false },
+  "location": { "id": "110774245616525", "name": "Old Lighthouse" } }
 ```
 
 A new time puts a failed part back on the plan. Published parts cannot change; the caption cannot
-change once a part is published.
+change once a part is published. The location can change until the whole post is published, and
+applies to the parts that are still to come; `"location": null` removes it.
+
+### `GET /api/locations?q=Old+Lighthouse` → `{ "locations": [ … ] }`
+
+Places to tag a post with, by name: Instagram's own search (the Pages Search API), reduced to the
+Pages that have an address, because Instagram accepts no others.
+
+```json
+{ "locations": [{ "id": "110774245616525", "name": "Old Lighthouse", "where": "Harbour Town, Norway",
+                  "link": "https://www.facebook.com/…", "verified": true }] }
+```
+
+If Instagram refuses the search, the answer is 502 with its reason. The usual one: the app behind
+the access token lacks the feature *Page Public Metadata Access*. An id you already know works
+without the search.
 
 ### `POST /api/posts/:id/(carousel|reel|story)/publish` → 202
 

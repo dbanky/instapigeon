@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { InstagramError } from '../src/instagram.mjs';
 import { createPublicFiles } from '../src/public-files.mjs';
 import { createPublisher } from '../src/publisher.mjs';
 import { createStore } from '../src/store.mjs';
@@ -142,4 +143,32 @@ test('status shows the account and never a credential; settings are validated', 
   assert.equal((await json('PUT', '/api/settings', { body: { reelOffsetHours: 1.5 } })).status, 400);
   assert.equal((await json('GET', '/api/nothing')).status, 404);
   assert.equal((await json('POST', '/api/posts', { body: [1, 2] })).status, 400);
+});
+
+test('a location: found by name, set when the post is made, changed and removed later', async () => {
+  const found = await json('GET', '/api/locations?q=Old%20Lighthouse');
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.data.locations[0], { id: '4242', name: 'Old Lighthouse (the place)', where: 'Somewhere, Country', link: '', verified: true });
+  assert.equal((await json('GET', '/api/locations')).status, 400);
+  assert.equal((await call('GET', '/api/locations?q=x', { token: null })).status, 401);
+
+  const created = await json('POST', '/api/posts', { body: { title: 'With a place', location: { id: '4242', name: 'Old Lighthouse' } } });
+  assert.deepEqual(created.data.location, { id: '4242', name: 'Old Lighthouse' });
+  const id = created.data.id;
+  const changed = await json('PATCH', `/api/posts/${id}`, { body: { location: { id: 77 } } });
+  assert.deepEqual(changed.data.location, { id: '77', name: '' });
+  assert.equal((await json('PATCH', `/api/posts/${id}`, { body: { location: 'not an id' } })).status, 400);
+  assert.equal((await json('PATCH', `/api/posts/${id}`, { body: { location: null } })).data.location, null);
+  assert.equal((await json('POST', '/api/posts', { body: { location: { name: 'No id' } } })).status, 400);
+  await call('DELETE', `/api/posts/${id}`);
+});
+
+test('a search that Instagram refuses is answered with its reason', async () => {
+  const real = instagram.locations;
+  instagram.locations = async () => { throw new InstagramError('This token may not search Pages'); };
+  try {
+    const refused = await json('GET', '/api/locations?q=Anywhere');
+    assert.equal(refused.status, 502);
+    assert.match(refused.data.error, /This token may not search Pages/);
+  } finally { instagram.locations = real; }
 });

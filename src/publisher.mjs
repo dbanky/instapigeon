@@ -7,7 +7,7 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { InstagramError } from './instagram.mjs';
-import { isFinished } from './posts.mjs';
+import { isFinished, takesLocation } from './posts.mjs';
 import { hoursBetween, stamp } from './time.mjs';
 
 const ORDER = { carousel: 0, reel: 1, story: 2 };   // at the same minute: pictures, then the reel, then its story
@@ -60,9 +60,33 @@ export function createPublisher({
     }
   }
 
+  // Creates the container that carries the caption, with the location of the post. A place that
+  // Instagram does not accept must not cost the post: it then goes out without the location, and
+  // the part says so. `make(locationId)` does the call.
+  async function located(post, part, make) {
+    const place = takesLocation(part.kind) ? post.location : null;
+    if (!place) return make(undefined);
+    const name = place.name || `id ${place.id}`;
+    try {
+      const id = await make(place.id);
+      part.location = place;
+      note(`Tagged with the location “${name}”`);
+      return id;
+    } catch (error) {
+      if (!(error instanceof InstagramError) || error.retryable) throw error;
+      // Was it the location? Only the same call without it can tell. If that fails too, its error is the one to show.
+      const id = await make(undefined);
+      part.warning = `Posted without the location “${name}”: Instagram did not accept it (${error.message}). Choose another place for the next posts.`;
+      note(`Instagram did not accept the location “${name}” (${error.message}), so the ${NAME[part.kind]} goes out without it`, 'bad');
+      return id;
+    }
+  }
+
   async function send(post, part, urls) {
     const altOf = (name) => post.files.find((f) => f.name === name)?.alt ?? '';
     let containerId;
+    delete part.location;
+    delete part.warning;
     if (part.kind === 'carousel' && urls.length > 1) {
       const children = [];
       for (const [i, url] of urls.entries()) {
@@ -71,13 +95,13 @@ export function createPublisher({
       }
       for (const [i, child] of children.entries()) await ready(child, 'picture', `picture ${i + 1} of ${children.length}`);
       note(`Putting the ${children.length} pictures together as one carousel`);
-      containerId = await instagram.carousel({ children, caption: post.caption });
+      containerId = await located(post, part, (locationId) => instagram.carousel({ children, caption: post.caption, locationId }));
     } else if (part.kind === 'carousel') {
       note('Sending the picture to Instagram');
-      containerId = await instagram.picture({ url: urls[0], alt: altOf(part.files[0]), caption: post.caption });
+      containerId = await located(post, part, (locationId) => instagram.picture({ url: urls[0], alt: altOf(part.files[0]), caption: post.caption, locationId }));
     } else if (part.kind === 'reel') {
       note('Sending the video of the Reel to Instagram');
-      containerId = await instagram.reel({ url: urls[0], caption: post.caption });
+      containerId = await located(post, part, (locationId) => instagram.reel({ url: urls[0], caption: post.caption, locationId }));
     } else {
       note('Sending the Story to Instagram');
       containerId = await instagram.story({ url: urls[0], video: /\.(mp4|mov)$/i.test(part.files[0]) });

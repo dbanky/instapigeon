@@ -30,6 +30,7 @@ const ICONS = {
   failed: '<path d="M8 3v6"/><circle cx="8" cy="12.3" r="0.6" fill="currentColor"/>',
   publishing: '<path d="M8 2.5a5.5 5.5 0 1 0 5.5 5.5"/>',
   down: '<path d="M3 6l5 5 5-5"/>',
+  place: '<path d="M8 14.2s4.5-4.2 4.5-7.7a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.7 4.5 7.7z"/><circle cx="8" cy="6.5" r="1.6"/>',
   log: '<path d="M3 4h10M3 8h10M3 12h6"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
   settings: '<path d="M6.49 3.13L6.73 1.42L9.27 1.42L9.51 3.13L10.38 3.49L11.76 2.45L13.55 4.24L12.51 5.62L12.87 6.49L14.58 6.73L14.58 9.27L12.87 9.51L12.51 10.38L13.55 11.76L11.76 13.55L10.38 12.51L9.51 12.87L9.27 14.58L6.73 14.58L6.49 12.87L5.62 12.51L4.24 13.55L2.45 11.76L3.49 10.38L3.13 9.51L1.42 9.27L1.42 6.73L3.13 6.49L3.49 5.62L2.45 4.24L4.24 2.45L5.62 3.49z"/><circle cx="8" cy="8" r="2.1"/>',
@@ -229,7 +230,81 @@ function renderHistory() {
       : el('span', { class: 'history-link muted' }, 'no link'))));
 }
 
+// --- location --------------------------------------------------------------------------------
+
+// The place a post is tagged with: the chosen one, with a way to take it off, and a search to choose
+// another. Instagram knows a place by an id; the search finds it by name, and an id that is already
+// known can be typed in directly. `changed` runs when the owner chooses or removes a place.
+function locationField(host, changed = () => {}) {
+  let chosen = null;
+  let locked = false;
+  const current = el('div', { class: 'location-current' });
+  const query = el('input', { type: 'text', maxLength: 100, placeholder: 'Place name or location id', autocomplete: 'off', 'aria-label': 'Search for a location' });
+  const button = el('button', { type: 'button', class: 'action' }, 'Search');
+  const results = el('ul', { class: 'location-results', hidden: true });
+  const message = el('p', { class: 'muted small', 'aria-live': 'polite' });
+  const hint = 'Goes on the photo, the carousel and the Reel. Instagram takes no location on a Story that is posted for you.';
+
+  function show() {
+    current.replaceChildren(icon('place'), chosen
+      ? el('span', { class: 'location-name' }, chosen.name || 'Location', el('span', { class: 'muted small' }, ` · id ${chosen.id}`))
+      : el('span', { class: 'muted' }, 'No location'));
+    if (chosen && !locked) current.append(el('button', { type: 'button', class: 'linklike small', on: { click: () => choose(null) } }, 'Remove'));
+    search.hidden = locked;
+    message.hidden = locked;
+  }
+  function choose(place) {
+    chosen = place;
+    results.hidden = true;
+    query.value = '';
+    message.textContent = hint;
+    show();
+    changed();
+  }
+  async function find() {
+    const text = query.value.trim();
+    if (!text) return;
+    if (/^\d+$/.test(text)) return choose({ id: text, name: '' });   // an id that is already known
+    button.disabled = true;
+    message.textContent = 'Searching…';
+    try {
+      const { locations } = await api('GET', `/api/locations?q=${encodeURIComponent(text)}`);
+      results.replaceChildren(...locations.map((place) => el('li', {}, el('button', { type: 'button', on: { click: () => choose({ id: place.id, name: place.name }) } },
+        el('strong', {}, place.name, place.verified ? el('span', { class: 'verified', title: 'Verified Page' }, icon('published')) : null),
+        el('span', { class: 'muted small' }, place.where || 'no address given')))));
+      results.hidden = !locations.length;
+      message.textContent = locations.length ? 'Choose the place that is meant.' : 'Instagram knows no place with an address by that name. Try another spelling, or the name in the local language.';
+    } catch (error) {
+      results.hidden = true;
+      message.textContent = error.message;
+    } finally { button.disabled = false; }
+  }
+  button.addEventListener('click', find);
+  query.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); find(); } });   // Enter searches; it does not save the post
+
+  const search = el('div', { class: 'row location-search' }, query, button);
+  host.replaceChildren(el('span', { class: 'location-label' }, 'Location'), current, search, results, message);
+  message.textContent = hint;
+  show();
+  return {
+    get: () => chosen,
+    // Shows the place of a post; `lock` when it can no longer change.
+    set(place, lock = false) {
+      chosen = place ? { id: place.id, name: place.name ?? '' } : null;
+      locked = lock;
+      results.hidden = true;
+      query.value = '';
+      message.textContent = hint;
+      show();
+    },
+  };
+}
+const sameLocation = (a, b) => (a?.id ?? '') === (b?.id ?? '') && (a?.name ?? '') === (b?.name ?? '');
+
 // --- the post dialog -------------------------------------------------------------------------
+
+const postLocation = locationField($('postLocation'), () => { postEdited = true; });
+const newLocation = locationField($('newLocation'));
 
 function partRow(post, part) {
   const state = stateOf(part);
@@ -250,9 +325,11 @@ function partRow(post, part) {
     : el('button', { type: 'button', class: 'action do', disabled: part.status === 'publishing', on: { click: () => postNow(post, part) } }, 'Post now');
   return el('div', { class: 'part' }, toggle,
     el('div', { class: 'what' }, el('strong', {}, icon(part.kind), kindLabel(part)), el('span', { class: 'small muted' }, count),
+      part.location ? el('span', { class: 'small muted' }, `at ${part.location.name || `location ${part.location.id}`}`) : null,
       el('span', { class: `state ${state}` }, STATE_NAME[state])),
     when, action,
-    part.error && part.status === 'failed' ? el('p', { class: 'error-text' }, part.error) : null);
+    part.error && part.status === 'failed' ? el('p', { class: 'error-text' }, part.error) : null,
+    part.warning ? el('p', { class: 'error-text' }, part.warning) : null);
 }
 
 function fillPost(post) {
@@ -268,6 +345,7 @@ function fillPost(post) {
       : el('img', { src, alt: file.alt || file.name, loading: 'lazy' });
   }));
   $('postMedia').hidden = !post.files.length;
+  postLocation.set(post.location, done || post.parts.some((p) => p.status === 'publishing'));
   $('postParts').replaceChildren(...post.parts.map((part) => partRow(post, part)));
   $('postSave').hidden = done;
   setMessage('postMessage', done ? 'Published. The pictures and video are no longer stored.' : '');
@@ -293,6 +371,7 @@ async function savePost() {
   const changes = {};
   if ($('postTitle').value !== post.title) changes.title = $('postTitle').value;
   if (!$('postCaption').readOnly && $('postCaption').value !== post.caption) changes.caption = $('postCaption').value;
+  if (!sameLocation(postLocation.get(), post.location)) changes.location = postLocation.get();
   for (const part of post.parts) {
     if (part.status === 'published' || part.status === 'publishing') continue;
     const field = (name) => $('postParts').querySelector(`[data-kind="${part.kind}"][data-field="${name}"]`);
@@ -340,6 +419,7 @@ $('postDelete').addEventListener('click', async () => {
 
 $('newPost').addEventListener('click', () => {
   $('newForm').reset();
+  newLocation.set(null);
   setMessage('newMessage', '');
   $('newDialog').showModal();
 });
@@ -351,7 +431,7 @@ $('newForm').addEventListener('submit', async (event) => {
   button.disabled = true;
   let id = null;
   try {
-    const post = await api('POST', '/api/posts', { title: $('newTitle').value, caption: $('newCaption').value });
+    const post = await api('POST', '/api/posts', { title: $('newTitle').value, caption: $('newCaption').value, location: newLocation.get() });
     id = post.id;
     for (const [i, file] of files.entries()) {
       setMessage('newMessage', `Uploading ${i + 1} of ${files.length}: ${file.name}`);

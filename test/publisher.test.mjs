@@ -12,10 +12,10 @@ import { fakeInstagram, folders, putMedia } from './helpers.mjs';
 const settings = { time: '18:00', reelOffsetHours: 24 };
 const planned = new Date(2026, 11, 22, 12, 0);
 
-function world({ instagram = fakeInstagram(), clock = new Date(2026, 11, 22, 18, 0), names = ['01.jpg', '02.jpg', 'reel.mp4'] } = {}) {
+function world({ instagram = fakeInstagram(), clock = new Date(2026, 11, 22, 18, 0), names = ['01.jpg', '02.jpg', 'reel.mp4'], location } = {}) {
   const dirs = folders();
   const store = createStore(dirs.dataDir);
-  const post = newPost({ title: 'Sample post', caption: 'Caption', alt: { '01.jpg': 'Alt one' } });
+  const post = newPost({ title: 'Sample post', caption: 'Caption', alt: { '01.jpg': 'Alt one' }, location });
   for (const name of names) addFile(post, name, 10);
   schedulePost(post, {}, { settings, now: planned });
   store.add(post);
@@ -169,4 +169,51 @@ test('every step of a posting is noted for the page, in order, without anything 
   assert.equal(waited.filter((l) => /the carousel/.test(l.text) && l.key).length, 1, 'one line for the whole wait');
   assert.ok(waited.some((l) => l.text === 'Instagram has the carousel ready'));
   assert.ok(waited.every((l) => !/In Progress|IN_PROGRESS/.test(l.text)));
+});
+
+const PLACE = { id: '4242', name: 'Old Lighthouse' };
+
+test('the location goes out with the carousel and the Reel, not with the pictures inside or the Story', async () => {
+  const w = world({ location: PLACE });
+  await w.publisher.tick();
+  w.state.now = new Date(2026, 11, 23, 18, 0);
+  await w.publisher.tick();
+  const sent = Object.fromEntries(w.instagram.calls.filter((c) => ['carousel', 'reel', 'story'].includes(c.name)).map((c) => [c.name, c.args.locationId]));
+  assert.deepEqual(sent, { carousel: '4242', reel: '4242', story: undefined });
+  assert.ok(w.instagram.calls.filter((c) => c.name === 'picture').every((c) => c.args.locationId === undefined));
+  const [carousel, reel, story] = w.post.parts;
+  assert.deepEqual([carousel.location, reel.location, story.location], [PLACE, PLACE, undefined]);
+  assert.ok(w.publisher.activity().lines.some((l) => l.text === 'Tagged with the location “Old Lighthouse”'));
+});
+
+test('a single photo carries the location too', async () => {
+  const w = world({ names: ['01.jpg'], location: PLACE });
+  await w.publisher.tick();
+  assert.equal(w.instagram.calls.find((c) => c.name === 'picture').args.locationId, '4242');
+  assert.deepEqual(w.post.parts[0].location, PLACE);
+});
+
+test('a location Instagram refuses does not cost the post: it goes out without it, and says so', async () => {
+  const refuses = (args) => (args.locationId ? new InstagramError('Invalid location id') : undefined);
+  const w = world({ location: PLACE, instagram: fakeInstagram({ fail: { carousel: refuses } }) });
+  await w.publisher.tick();
+  const [carousel] = w.post.parts;
+  assert.equal(carousel.status, 'published');
+  assert.equal(carousel.location, undefined);
+  assert.match(carousel.warning, /without the location “Old Lighthouse”.*Invalid location id/);
+  assert.deepEqual(w.instagram.calls.filter((c) => c.name === 'carousel').map((c) => c.args.locationId), ['4242', undefined]);
+  assert.ok(w.publisher.activity().lines.some((l) => l.level === 'bad' && /did not accept the location/.test(l.text)));
+});
+
+test('with a location, a failure that is not about the place still fails the part, and an outage is not tried twice', async () => {
+  const always = world({ location: PLACE, instagram: fakeInstagram({ fail: { carousel: new InstagramError('The caption is not allowed') } }) });
+  await always.publisher.tick();
+  assert.equal(always.post.parts[0].status, 'failed');
+  assert.equal(always.post.parts[0].error, 'The caption is not allowed');
+  assert.equal(always.post.parts[0].warning, undefined);
+
+  const outage = world({ location: PLACE, instagram: fakeInstagram({ fail: { carousel: new InstagramError('Instagram could not be reached', { retryable: true }) } }) });
+  await outage.publisher.tick();
+  assert.equal(outage.post.parts[0].status, 'failed');
+  assert.equal(outage.instagram.calls.filter((c) => c.name === 'carousel').length, 1);
 });

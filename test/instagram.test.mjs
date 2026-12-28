@@ -69,3 +69,26 @@ test('errors carry Instagram\'s message and never the token', async () => {
   await assert.rejects(instagram.account(), (e) => e.retryable && !e.message.includes(TOKEN) && /could not be reached/.test(e.message));
   await assert.rejects(instagram.account(), (e) => e.retryable && /HTTP 503/.test(e.message));
 });
+
+test('a location goes on the photo, the carousel and the Reel, never on a carousel picture or a Story', async () => {
+  const { instagram, calls } = client(Array.from({ length: 5 }, (_, i) => ({ body: { id: `c${i}` } })));
+  await instagram.picture({ url: 'https://x/1.jpg', caption: 'Solo', locationId: '4242' });
+  await instagram.picture({ url: 'https://x/1.jpg', inCarousel: true, locationId: '4242' });
+  await instagram.carousel({ children: ['c1', 'c2'], caption: 'Hello', locationId: '4242' });
+  await instagram.reel({ url: 'https://x/r.mp4', caption: 'Reel', locationId: '4242' });
+  await instagram.story({ url: 'https://x/r.mp4', video: true, locationId: '4242' });
+  assert.deepEqual(calls.map((c) => c.body.location_id), ['4242', undefined, '4242', '4242', undefined]);
+});
+
+test('the place search returns only Pages that have a location, with a readable address', async () => {
+  const { instagram, calls } = client([{ body: { data: [
+    { id: '1', name: 'Old Lighthouse', link: 'https://facebook.test/1', verification_status: 'blue_verified', location: { city: 'Harbour Town', country: 'Norway', latitude: 1, longitude: 2 } },
+    { id: '2', name: 'Old Lighthouse Fans' },
+    { id: 3, name: 'Old Lighthouse Café', verification_status: 'not_verified', location: { street: '1 Quay Road', city: 'Harbour Town' } },
+  ] } }]);
+  assert.deepEqual(await instagram.locations('Old Lighthouse'), [
+    { id: '1', name: 'Old Lighthouse', where: 'Harbour Town, Norway', link: 'https://facebook.test/1', verified: true },
+    { id: '3', name: 'Old Lighthouse Café', where: '1 Quay Road, Harbour Town', link: '', verified: false },
+  ]);
+  assert.match(calls[0].url, /^https:\/\/graph\.test\/v1\/pages\/search\?q=Old\+Lighthouse&fields=id%2Cname%2Clocation%2Clink%2Cverification_status&access_token=/);
+});
