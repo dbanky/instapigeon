@@ -7,6 +7,13 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-29
+
+### Changed
+
+- In the post dialog, how a post was last changed (*through the API*, *on this page*) is no longer
+  written in bold. It is one quiet line again, like the time before it.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added
