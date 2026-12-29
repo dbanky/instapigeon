@@ -79,7 +79,10 @@
 <dialog id="postDialog" aria-labelledby="postTitleLabel">
   <form class="dialog-body" id="postForm" method="dialog">
     <div class="dialog-head">
-      <h2 id="postTitleLabel">Post</h2>
+      <div class="dialog-title">
+        <h2 id="postTitleLabel">Post</h2>
+        <p id="postModified" class="modified small muted" hidden></p>
+      </div>
       <button type="button" class="icon-button" id="postClose" aria-label="Close"></button>
     </div>
     <label>Title (only for you) <input type="text" id="postTitle" maxlength="120"></label>

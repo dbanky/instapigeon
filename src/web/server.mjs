@@ -9,7 +9,7 @@ import { ConfigError } from '../config.mjs';
 import { InstagramError } from '../instagram.mjs';
 import { videoSeconds } from '../mp4.mjs';
 import { hashPassword } from '../password.mjs';
-import { PostError, KINDS, addFile, checkFileName, editPart, editText, newPost, removeFile, reviseParts, schedulePost, setRole, view, viewFile } from '../posts.mjs';
+import { PostError, KINDS, addFile, checkFileName, editPart, editText, markModified, newPost, removeFile, reviseParts, schedulePost, setRole, view, viewFile } from '../posts.mjs';
 import { mediaDirOf } from '../publisher.mjs';
 import { stamp, timeZone } from '../time.mjs';
 import { createGuard } from './auth.mjs';
@@ -27,6 +27,12 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'",
 };
+
+// How a call came in, for the note of a post's last change: the page signs in and sends its session
+// cookie, a script sends the API token or the login with each call.
+const viaOf = (how) => (how === 'session' ? 'web' : 'api');
+// A post without that note: to see whether a call changed anything.
+const contentOf = (post) => JSON.stringify({ ...post, modifiedAt: undefined, modifiedVia: undefined });
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -157,16 +163,18 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
   };
 
   // The files of a post changed: its parts follow, and what is no longer part of it leaves the disk.
-  function filesChanged(post, before) {
+  // `was` is the post as it was (contentOf): given, the change is noted only if there was one.
+  function filesChanged(post, before, via, was) {
     const dir = mediaDirOf(config.dataDir, post.id);
     for (const { name } of before) if (!post.files.some((f) => f.name === name)) rmSync(join(dir, name), { force: true });
     reviseParts(post, { settings: store.settings() });
+    if (was === undefined || contentOf(post) !== was) markModified(post, via);
     store.save();
   }
 
   // ?role=reel or ?role=story says what a video is; ?replace=1 lets it take the place of the video
   // that has this role now.
-  async function upload(req, post, rawName, query) {
+  async function upload(req, post, rawName, query, via) {
     const name = checkFileName(decodeURIComponent(rawName));
     const role = query.get('role') ?? undefined;
     const replace = ['1', 'true'].includes(query.get('replace'));
@@ -191,7 +199,7 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       const file = addFile(post, name, size, { role, replace });   // throws if the post can no longer change
       renameSync(partial, join(dir, name));
       if (type === 'video') file.seconds = videoSeconds(join(dir, name));
-      filesChanged(post, before.filter((f) => f.name !== name));
+      filesChanged(post, before.filter((f) => f.name !== name), via);
       return viewFile(file);
     } catch (error) {
       rmSync(partial, { force: true });
@@ -199,7 +207,8 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
     }
   }
 
-  async function api(req, res, path, query, address, secure) {
+  // `via`: how the call came in, 'web' or 'api'. Every call that changes a post notes it on the post.
+  async function api(req, res, path, query, address, secure, via) {
     const method = req.method;
     let m;
 
@@ -231,7 +240,7 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       return send(res, 200, { posts: store.posts().map(view) });
     }
     if (path === '/api/posts' && method === 'POST') {
-      return send(res, 201, view(store.add(newPost(await readJson(req)))));
+      return send(res, 201, view(store.add(markModified(newPost(await readJson(req)), via))));
     }
 
     if ((m = /^\/api\/posts\/([a-f0-9]{12})$/.exec(path))) {
@@ -245,8 +254,14 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       }
       if (method === 'PATCH') {
         const changes = await readJson(req);
-        editText(post, changes);
-        for (const kind of KINDS) if (changes[kind] !== undefined) editPart(post, kind, changes[kind]);
+        const was = contentOf(post);
+        try {
+          editText(post, changes);
+          for (const kind of KINDS) if (changes[kind] !== undefined) editPart(post, kind, changes[kind]);
+        } finally {
+          // Also when a later part of the call is refused: what came before it is done.
+          if (contentOf(post) !== was) markModified(post, via);
+        }
         store.save();
         return send(res, 200, view(post));
       }
@@ -254,18 +269,19 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
 
     if ((m = /^\/api\/posts\/([a-f0-9]{12})\/files\/([^/]+)$/.exec(path))) {
       const post = postOr404(m[1]);
-      if (method === 'PUT') return send(res, 201, await upload(req, post, m[2], query));
+      if (method === 'PUT') return send(res, 201, await upload(req, post, m[2], query, via));
       if (method === 'PATCH' || method === 'DELETE') {
         const name = checkFileName(decodeURIComponent(m[2]));
         if (!post.files.some((f) => f.name === name)) throw new HttpError(404, 'There is no such file.');
         const before = [...post.files];
+        const was = contentOf(post);
         if (method === 'DELETE') removeFile(post, name);
         else {
           const { role } = await readJson(req);
           if (role === undefined) throw new HttpError(400, 'Nothing to change. Send { "role": "reel" } or { "role": "story" }.');
           setRole(post, name, role);
         }
-        filesChanged(post, before);
+        filesChanged(post, before, via, was);
         return send(res, 200, view(post));
       }
       if (method === 'GET') {
@@ -280,6 +296,7 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
     if ((m = /^\/api\/posts\/([a-f0-9]{12})\/schedule$/.exec(path)) && method === 'POST') {
       const post = postOr404(m[1]);
       schedulePost(post, await readJson(req), { settings: store.settings(), posts: store.posts() });
+      markModified(post, via);
       store.save();
       return send(res, 200, view(post));
     }
@@ -288,6 +305,7 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       const post = postOr404(m[1]);
       editPart(post, m[2], { enabled: true });
       editPart(post, m[2], { when: stamp() });
+      markModified(post, via);   // asking for it is a change; the publishing that follows is not
       store.save();
       publisher.tick().catch((e) => log(`publishing failed unexpectedly: ${e.message}`));
       return send(res, 202, view(post));
@@ -340,7 +358,7 @@ export function createWebServer({ config, store, publisher, instagram, publicFil
       return send(res, 302, '', { Location: '/signin.html' });
     }
 
-    if (isApi) return api(req, res, path, url.searchParams, address, secure);
+    if (isApi) return api(req, res, path, url.searchParams, address, secure, viaOf(how));
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     return page(req, res, path);
   }

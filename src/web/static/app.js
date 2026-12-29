@@ -33,6 +33,7 @@ const ICONS = {
   calendar: '<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 7h11M5.5 2v3M10.5 2v3"/>',
   place: '<path d="M8 14.2s4.5-4.2 4.5-7.7a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.7 4.5 7.7z"/><circle cx="8" cy="6.5" r="1.6"/>',
   log: '<path d="M3 4h10M3 8h10M3 12h6"/>',
+  pointer: '<path d="M3.5 2.5l9.5 4.3-4 1.4-1.4 4z"/>',
   left: '<path d="M10 3L5 8l5 5"/>', right: '<path d="M6 3l5 5-5 5"/>', close: '<path d="M4 4l8 8M12 4l-8 8"/>',
   settings: '<path d="M6.49 3.13L6.73 1.42L9.27 1.42L9.51 3.13L10.38 3.49L11.76 2.45L13.55 4.24L12.51 5.62L12.87 6.49L14.58 6.73L14.58 9.27L12.87 9.51L12.51 10.38L13.55 11.76L11.76 13.55L10.38 12.51L9.51 12.87L9.27 14.58L6.73 14.58L6.49 12.87L5.62 12.51L4.24 13.55L2.45 11.76L3.49 10.38L3.13 9.51L1.42 9.27L1.42 6.73L3.13 6.49L3.49 5.62L2.45 4.24L4.24 2.45L5.62 3.49z"/><circle cx="8" cy="8" r="2.1"/>',
   theme: '<path d="M13 9.2A5.5 5.5 0 0 1 6.8 3 5.5 5.5 0 1 0 13 9.2z"/>',
@@ -350,15 +351,35 @@ function partsByDay() {
   return map;
 }
 
+// When a post was last changed, and how: `modifiedVia` is "api" (a script) or "web" (this page).
+// A post from before 0.7.0 that nobody changed since has neither, and nothing is said about it.
+const VIA_NAME = { api: 'through the API', web: 'on this page' };
+const VIA_ICON = { api: 'code', web: 'pointer' };
+const lastChange = (post) => (post.modifiedAt ? `Last changed ${niceMoment(post.modifiedAt)}${VIA_NAME[post.modifiedVia] ? ` ${VIA_NAME[post.modifiedVia]}` : ''}` : '');
+// How long ago that was, in words, for as long as it says more than the date does.
+function ago(iso) {
+  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  const some = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return some(Math.round(minutes / 60), 'hour');
+  const days = Math.round(minutes / (24 * 60));
+  return days <= 30 ? some(days, 'day') : '';
+}
+
 function chip({ post, part }) {
   const state = stateOf(part);
+  const changed = lastChange(post);
+  // In the list on a phone, where a chip is wide, a small sign says how the post was last changed;
+  // on the big calendar the chip's title says it in words.
+  const via = VIA_ICON[post.modifiedVia] ? el('span', { class: 'via', 'aria-hidden': 'true' }, icon(VIA_ICON[post.modifiedVia])) : null;
   // The icon always says what it is; a second mark at the end says what happened to it.
   const mark = state === 'published' || state === 'failed' || state === 'publishing' ? el('span', { class: 'mark' }, icon(state)) : null;
   return el('button', {
-    type: 'button', class: `chip ${state}`, title: `${kindLabel(part)} · ${STATE_NAME[state]} · ${post.title}`,
+    type: 'button', class: `chip ${state}`, title: `${kindLabel(part)} · ${STATE_NAME[state]} · ${post.title}${changed ? `\n${changed}` : ''}`,
     'aria-label': `${part.when.slice(11)} ${kindLabel(part)}, ${STATE_NAME[state]}: ${post.title}`,
     on: { click: () => openPost(post.id) },
-  }, icon(part.kind), el('span', { class: 'time' }, part.when.slice(11)), el('span', { class: 'title' }, post.title), mark);
+  }, icon(part.kind), el('span', { class: 'time' }, part.when.slice(11)), el('span', { class: 'title' }, post.title), via, mark);
 }
 
 function renderCalendar() {
@@ -389,7 +410,9 @@ function renderCalendar() {
 function renderLegend() {
   const item = (name, text) => el('span', {}, icon(name), text);
   $('legend').replaceChildren(item('carousel', 'Carousel'), item('reel', 'Reel'), item('story', 'Story'),
-    item('published', 'Published'), item('failed', 'Failed'), el('span', {}, 'Crossed out: switched off'));
+    item('published', 'Published'), item('failed', 'Failed'), el('span', {}, 'Crossed out: switched off'),
+    // the signs that only the list on a phone shows
+    el('span', { class: 'legend-via' }, icon(VIA_ICON.api), 'Last changed through the API'), el('span', { class: 'legend-via' }, icon(VIA_ICON.web), 'Last changed on this page'));
 }
 
 function renderAttention() {
@@ -437,6 +460,19 @@ function showLocation(post) {
     el('p', { class: 'muted small' }, post.state === 'done'
       ? 'The parts that carry it say so below. Instagram takes no location on a Story.'
       : 'Goes on the photo, the carousel and the Reel. Instagram takes no location on a Story that is posted for you.'));
+}
+
+// Under the heading of the dialog: when the post was last changed, and whether a script did it
+// through the API or somebody on this page.
+function showModified(post) {
+  const line = $('postModified');
+  line.hidden = !post.modifiedAt;
+  if (!post.modifiedAt) return;
+  const via = VIA_NAME[post.modifiedVia];
+  const since = ago(post.modifiedAt);
+  line.replaceChildren(el('span', {}, 'Last changed ', el('time', { datetime: post.modifiedAt }, niceMoment(post.modifiedAt))),
+    since ? el('span', {}, since) : null,
+    via ? el('span', { class: `via ${post.modifiedVia}` }, icon(VIA_ICON[post.modifiedVia]), via) : null);
 }
 
 // --- the videos of a post: which one is the Reel, which one the Story --------------------------
@@ -631,6 +667,7 @@ function fillPost(post) {
   $('postMedia').hidden = !pictures.length;
   showVideos(post);
   showLocation(post);
+  showModified(post);
   $('postParts').replaceChildren(...post.parts.map((part) => partRow(post, part)));
   $('postSave').hidden = done;
   setMessage('postMessage', done ? 'Published. The pictures and video are no longer stored.' : '');

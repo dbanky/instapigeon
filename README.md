@@ -120,6 +120,10 @@ with the upload (`?role=story`, see [docs/api.md](docs/api.md)).
 *Post now* button. Each video is shown with what it is posted as, and can be replaced, removed, or
 given the other role, until the first part of the post is published.
 
+**Who changed it.** The post dialog says under its heading when the post was last changed, and
+whether that was *through the API* (a script) or *on this page*. The calendar says the same in the
+tooltip of an entry, and the list on a phone with a small sign. Publishing is not a change. In the API: `modifiedAt` and `modifiedVia`.
+
 **Location.** A post can be tagged with a place, **through the API only**: send `location` (the
 id Instagram knows the place by, and a name for the page) when the post is created or with a later
 `PATCH`; see [docs/api.md](docs/api.md). The page shows the location of a post in its dialog, and

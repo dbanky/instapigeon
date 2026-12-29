@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostError, addFile, checkFileName, checkLocation, editPart, editText, firstFreeDay, isFinished, newPost, removeFile, reviseParts, roleByName, roleOf, schedulePost, setRole, videos, view } from '../src/posts.mjs';
+import { PostError, addFile, checkFileName, checkLocation, editPart, editText, firstFreeDay, isFinished, markModified, newPost, removeFile, reviseParts, roleByName, roleOf, schedulePost, setRole, videos, view } from '../src/posts.mjs';
 
 const settings = { time: '18:00', reelOffsetHours: 24 };
 const noon = new Date(2026, 11, 22, 12, 0);   // 22 December 2026, 12:00 local
@@ -361,4 +361,17 @@ test('files: the last one of a scheduled post stays; nothing changes once a part
   assert.throws(() => removeFile(post, 'story.mp4'), /Files cannot change/);
   assert.throws(() => setRole(post, 'story.mp4', 'reel'), /Files cannot change/);
   assert.throws(() => addFile(post, 'reel.mp4', 1), /Files cannot change/);
+});
+
+test('when a post was last changed and how: noted, shown, and missing on a post from before', () => {
+  const post = newPost({ title: 'A' }, noon);
+  assert.equal(post.modifiedAt, undefined, 'a post alone notes nothing: the API does, with every change');
+  assert.deepEqual([view(post).modifiedAt, view(post).modifiedVia], [null, null]);
+  const at = new Date(2026, 11, 29, 21, 25);
+  assert.equal(markModified(post, 'web', at), post);
+  assert.deepEqual([view(post).modifiedAt, view(post).modifiedVia], [at.toISOString(), 'web']);
+  markModified(post, 'api', at);
+  assert.equal(view(post).modifiedVia, 'api');
+  markModified(post, 'something else', at);
+  assert.equal(post.modifiedVia, 'api', 'only the page is "web"');
 });

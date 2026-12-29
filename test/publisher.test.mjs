@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { InstagramError } from '../src/instagram.mjs';
-import { addFile, newPost, schedulePost } from '../src/posts.mjs';
+import { addFile, markModified, newPost, schedulePost } from '../src/posts.mjs';
 import { createPublicFiles, PREFIX } from '../src/public-files.mjs';
 import { createPublisher } from '../src/publisher.mjs';
 import { createStore } from '../src/store.mjs';
@@ -263,4 +263,22 @@ test('a switched-off Story stays off with two videos: only the Reel video is sen
   await w.publisher.tick();
   assert.deepEqual(w.instagram.calls.filter((c) => ['reel', 'story'].includes(c.name)).map((c) => c.name), ['reel']);
   assert.deepEqual(w.seenPublic.map((s) => s.files), [['reel.mp4']], 'the Story video never became public');
+});
+
+test('publishing is not a change of the post: when and how it was last changed stays as it was', async () => {
+  // published, failed, and missed: whatever the service does by itself
+  for (const [options, expected] of [[{}, 'published'], [{ instagram: fakeInstagram({ fail: { publish: new InstagramError('No') } }) }, 'failed'], [{ clock: new Date(2026, 11, 24, 18, 0) }, 'failed']]) {
+    const w = world(options);
+    markModified(w.post, 'web', planned);
+    w.store.save();
+    await w.publisher.tick();
+    assert.equal(w.post.parts[0].status, expected);
+    assert.equal(w.post.modifiedAt, planned.toISOString());
+    assert.equal(w.post.modifiedVia, 'web');
+    assert.equal(w.store.get(w.post.id).modifiedAt, planned.toISOString(), 'saved');
+  }
+  const w = world();
+  w.post.parts[0].status = 'publishing';   // the service stopped in the middle
+  w.publisher.recover();
+  assert.equal(w.post.modifiedAt, undefined);
 });

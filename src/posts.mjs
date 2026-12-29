@@ -15,6 +15,10 @@
 // A post can carry a location: { id, name }. The id is what Instagram tags the photo, carousel and
 // Reel with (the id of a Facebook Page that has an address); the name is only what the page shows.
 // Stories get none: Instagram's API takes no location on a Story.
+//
+// A post remembers when somebody last changed it and how: `modifiedAt`, and `modifiedVia`, which is
+// `api` (a script) or `web` (the page). Only a call to the API notes it (see web/server.mjs). What
+// the service does by itself when it publishes is not a change in this sense.
 
 import { randomBytes } from 'node:crypto';
 import { addDays, dayOf, isDay, isStamp, stamp, addHours } from './time.mjs';
@@ -77,6 +81,13 @@ export function newPost({ title, caption, alt, location } = {}, now = new Date()
     if (typeof alt !== 'object' || alt === null || Array.isArray(alt)) throw new PostError('alt must be an object: { "01.jpg": "description" }.');
     for (const [name, value] of Object.entries(alt)) post.alt[name] = text(value, 'An alt text', 1000);
   }
+  return post;
+}
+
+// Notes that the post was changed now, and how: 'web' on the page, 'api' by a script.
+export function markModified(post, via, now = new Date()) {
+  post.modifiedAt = now.toISOString();
+  post.modifiedVia = via === 'web' ? 'web' : 'api';
   return post;
 }
 
@@ -352,6 +363,9 @@ export function view(post) {
     location: post.location ?? null,
     state: post.state,
     createdAt: post.createdAt,
+    // When the post was last changed and how, "api" or "web". Both null on a post from before 0.7.0 that nobody changed since.
+    modifiedAt: post.modifiedAt ?? null,
+    modifiedVia: post.modifiedVia ?? null,
     // role: what a video is, "reel" or "story". A Reel video is also the Story when there is no Story video.
     files: post.state === 'done' ? [] : post.files.map(viewFile),
     // video: the file a Reel or a video Story is made of. location: the place this part was published with; warning: what did not go as planned, although it is out.

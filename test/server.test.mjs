@@ -245,3 +245,85 @@ test('a post stored by an older version keeps working: its one video is the Reel
   assert.deepEqual(sent.map((c) => [c.name, decodeURIComponent(c.args.url.split('/').at(-1))]), [['reel', 'story-of-a-bridge.mp4'], ['story', 'story-of-a-bridge.mp4']]);
   assert.equal(store.get(old.id).state, 'done');
 });
+
+test('a post says when it was last changed and how: through the API or on the page', async () => {
+  const signedIn = await call('POST', '/api/signin', { token: null, body: WEB });
+  const page = { token: null, headers: { Cookie: signedIn.headers.get('set-cookie').split(';')[0] } };   // as the page calls
+  const login = { token: null, headers: { Authorization: 'Basic ' + Buffer.from(`${WEB.username}:${WEB.password}`).toString('base64') } };
+  const note = (post) => [post.modifiedAt, post.modifiedVia];
+  const pause = () => new Promise((r) => setTimeout(r, 5));   // the next change gets a later time
+
+  // made by a script
+  const created = (await json('POST', '/api/posts', { body: { title: 'Who changed it' } })).data;
+  const id = created.id;
+  assert.equal(created.modifiedVia, 'api');
+  assert.equal(created.modifiedAt, created.createdAt);
+  let last = note(created);
+  // Does this call change the note? Returns the post as it is afterwards.
+  const after = async (how, method, path, options) => {
+    await pause();
+    const answer = await call(method, path, options);
+    assert.ok(answer.ok, `${method} ${path}: ${answer.status}`);
+    const post = (await json('GET', `/api/posts/${id}`)).data;
+    if (how === 'same') assert.deepEqual(note(post), last, `${method} ${path} is no change`);
+    else {
+      assert.ok(post.modifiedAt > last[0], `${method} ${path} is a change`);
+      assert.equal(post.modifiedVia, how);
+    }
+    last = note(post);
+    return post;
+  };
+
+  await after('same', 'GET', `/api/posts/${id}`, page);
+  await after('web', 'PUT', `/api/posts/${id}/files/01.jpg`, { ...page, body: JPEG });
+  await after('api', 'PUT', `/api/posts/${id}/files/reel.mp4`, { body: MP4 });
+  await after('web', 'PUT', `/api/posts/${id}/files/story.mp4`, { ...page, body: MP4 });
+  await after('api', 'PUT', `/api/posts/${id}/files/01.jpg`, { body: JPEG });   // a file sent again
+  const day = addDays(stamp().slice(0, 10), 8);
+  await after('web', 'POST', `/api/posts/${id}/schedule`, { ...page, body: { date: day } });
+
+  await after('api', 'PATCH', `/api/posts/${id}`, { body: { caption: 'A new caption' } });
+  await after('web', 'PATCH', `/api/posts/${id}`, { ...page, body: { title: 'Changed on the page' } });
+  await after('api', 'PATCH', `/api/posts/${id}`, { ...login, body: { location: { id: '4242', name: 'Old Lighthouse' } } });   // the login sent by a script
+  await after('web', 'PATCH', `/api/posts/${id}`, { ...page, body: { story: { enabled: false } } });
+  await after('api', 'PATCH', `/api/posts/${id}`, { body: { reel: { when: `${addDays(day, 1)}T09:00` } } });
+  await after('web', 'PATCH', `/api/posts/${id}/files/story.mp4`, { ...page, body: { role: 'reel' } });
+  await after('api', 'DELETE', `/api/posts/${id}/files/story.mp4`);
+
+  // a call that changes nothing leaves the note alone
+  await after('same', 'PATCH', `/api/posts/${id}`, { ...page, body: { title: 'Changed on the page', caption: 'A new caption', story: { enabled: false } } });
+  await after('same', 'PATCH', `/api/posts/${id}`, { ...page, body: {} });
+  await after('same', 'PATCH', `/api/posts/${id}/files/reel.mp4`, { ...page, body: { role: 'story' } });   // it is the Story video already
+  await pause();
+  assert.equal((await json('PATCH', `/api/posts/${id}`, { ...page, body: { caption: 7 } })).status, 400);
+  assert.equal((await json('PUT', `/api/posts/${id}/files/fake.jpg`, { ...page, body: MP4 })).status, 400);
+  assert.deepEqual(note((await json('GET', `/api/posts/${id}`)).data), last, 'a refused call is no change');
+  assert.deepEqual(note((await json('GET', '/api/posts')).data.posts.find((p) => p.id === id)), last, 'the list says the same');
+
+  // saved with the post
+  const stored = createStore(dirs.dataDir).get(id);
+  assert.deepEqual([stored.modifiedAt, stored.modifiedVia], last);
+
+  // "Post now" is asked for by somebody; what the service then does by itself is not a change
+  const asked = await after('web', 'POST', `/api/posts/${id}/carousel/publish`, page);
+  for (let i = 0; i < 100 && store.get(id).parts[0].status !== 'published'; i++) await new Promise((r) => setTimeout(r, 10));
+  const out = (await json('GET', `/api/posts/${id}`)).data;
+  assert.equal(out.parts[0].status, 'published');
+  assert.deepEqual(note(out), note(asked), 'publishing leaves the note alone');
+  await call('DELETE', `/api/posts/${id}`);
+});
+
+test('a post from before 0.7.0 has no note of its last change, and gets one with the first change', async () => {
+  const day = addDays(stamp().slice(0, 10), 9);
+  const old = { id: 'abcdef012346', title: 'Never changed', caption: '', location: null, state: 'scheduled', createdAt: '2026-12-20T10:00:00.000Z', alt: {},
+    files: [{ name: '01.jpg', type: 'image', size: JPEG.length, alt: '' }],
+    parts: [{ kind: 'carousel', enabled: true, when: `${day}T18:00`, status: 'scheduled', files: ['01.jpg'] }] };
+  store.add(old);
+  const seen = (await json('GET', `/api/posts/${old.id}`)).data;
+  assert.equal(seen.modifiedAt, null);
+  assert.equal(seen.modifiedVia, null);
+  const changed = (await json('PATCH', `/api/posts/${old.id}`, { body: { title: 'Changed now' } })).data;
+  assert.equal(changed.modifiedVia, 'api');
+  assert.ok(changed.modifiedAt > old.createdAt);
+  await call('DELETE', `/api/posts/${old.id}`);
+});

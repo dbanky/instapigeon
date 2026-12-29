@@ -7,6 +7,24 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+### Added
+
+- **A post says when it was last changed, and how.** The post dialog shows it under its heading:
+  *Last changed 2026-12-29 21:25 (2 hours ago) · through the API*, or *· on this page*. On the
+  calendar the same is in the tooltip of every entry, and the list on a phone marks each entry with
+  a small sign for *API* or *page*, explained under the list.
+- In the API: `modifiedAt` and `modifiedVia` (`"api"` or `"web"`) on every post. A call with the
+  session cookie of the page counts as `web`; a call with the API token, or with the login as HTTP
+  Basic, counts as `api`. Every call that changes the post is noted: creating it, files (uploaded,
+  replaced, removed, given another role), scheduling, title, caption, location, times, switches,
+  and *Post now*. A call that changes nothing, or that is refused, is not.
+- What the service does by itself is not a change: publishing a part, marking one failed or missed,
+  and moving a post to the history leave the note as it was.
+- Posts stored by earlier versions need nothing: both fields are `null` and the page says nothing
+  about them until the post is changed.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

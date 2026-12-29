@@ -20,6 +20,9 @@ passwords) or 502 (Instagram refused a search). Times are local wall-clock times
   "caption": "The text under the post …",
   "location": { "id": "110774245616525", "name": "Old Lighthouse" },
   "state": "scheduled",
+  "createdAt": "2027-01-10T09:12:44.512Z",
+  "modifiedAt": "2027-01-12T20:25:03.118Z",
+  "modifiedVia": "api",
   "files": [{ "name": "01.jpg", "type": "image", "size": 412345, "alt": "…" },
             { "name": "reel.mp4", "type": "video", "size": 28123456, "alt": "", "role": "reel", "seconds": 66.2 },
             { "name": "story.mp4", "type": "video", "size": 21098765, "alt": "", "role": "story", "seconds": 58 }],
@@ -43,6 +46,17 @@ API; the web page shows it. Its `id` is what Instagram knows the place by (the i
 that has an address); `name` is only what the page shows. It goes on the photo, the carousel and the Reel. **A Story gets none**: Instagram's
 API takes no location on Stories. A published part carries the `location` it went out with. If
 Instagram refuses the place, the part is published without it and carries a `warning` that says so.
+
+`modifiedAt` is when the post was last changed, and `modifiedVia` how: `"api"` by a script, `"web"`
+on the web page. Both are moments and words the service sets; they cannot be sent. The service
+tells the two apart by the login of the call: the session cookie of the page is `web`; the API
+token and HTTP Basic are `api`. (A call that sends the cookie together with a token counts as
+`web`.) Every call that changes the post is noted: `POST /api/posts`, a file uploaded, replaced,
+removed or given another role, `schedule`, a `PATCH` of the title, caption, location, a time or a
+switch, and `publish` (*Post now*). A call that changes nothing or is refused is not noted, and
+neither is what the service does by itself: publishing a part, marking it failed or missed, moving
+the post to the history. `createdAt` and `modifiedAt` are UTC. A post stored before 0.7.0 has
+`"modifiedAt": null, "modifiedVia": null` until it is changed.
 
 ## Calls
 
