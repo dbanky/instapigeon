@@ -84,6 +84,7 @@
     </div>
     <label>Title (only for you) <input type="text" id="postTitle" maxlength="120"></label>
     <div class="media" id="postMedia"></div>
+    <div class="clips" id="postVideos" role="group" aria-label="Videos" hidden></div>
     <label>Caption <textarea id="postCaption" maxlength="2200"></textarea></label>
     <div class="location" id="postLocation" hidden></div>
     <div class="parts" id="postParts"></div>
@@ -104,8 +105,9 @@
     <label>Title (only for you) <input type="text" id="newTitle" maxlength="120" required></label>
     <label>Pictures and video
       <input type="file" id="newFiles" multiple accept=".jpg,.jpeg,.mp4,.mov" required>
-      <span class="muted small">JPEG pictures become the carousel, in name order. One MP4 or MOV video becomes the Reel and the Story.</span>
+      <span class="muted small">JPEG pictures become the carousel, in name order. One MP4 or MOV video becomes the Reel and the Story. Add a second, shorter video (60 seconds at most) to give the Story its own cut.</span>
     </label>
+    <div class="clips" id="newVideos" role="group" aria-label="The videos you chose" hidden></div>
     <label>Caption <textarea id="newCaption" maxlength="2200"></textarea></label>
     <label>First day
       <input type="text" id="newDate" class="date-input" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\d{4}-\d{2}-\d{2}" maxlength="14" title="Year-month-day, like 2026-12-24" autocomplete="off">
@@ -174,6 +176,8 @@
     </div>
   </form>
 </dialog>
+
+<input type="file" id="videoPick" class="visually-hidden" accept=".mp4,.mov" tabindex="-1" aria-hidden="true">
 
 <script type="module" src="app.js"></script>
 </body>

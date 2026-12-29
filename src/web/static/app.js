@@ -439,13 +439,168 @@ function showLocation(post) {
       : 'Goes on the photo, the carousel and the Reel. Instagram takes no location on a Story that is posted for you.'));
 }
 
+// --- the videos of a post: which one is the Reel, which one the Story --------------------------
+
+const ROLE_NAME = { reel: 'Reel', story: 'Story' };
+const STORY_MAX_SECONDS = 60;   // Instagram takes no longer Story
+const IS_VIDEO = /\.(mp4|mov)$/i;
+const lengthOf = (seconds) => `${Math.floor(Math.round(seconds) / 60)}:${pad(Math.round(seconds) % 60)}`;
+const sizeOf = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
+const safeName = (name) => name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[^A-Za-z0-9]+/, '');
+const badge = (role) => el('span', { class: `badge ${role}` }, icon(role), ROLE_NAME[role]);
+const tooLong = () => `Too long for a Story: Instagram takes ${STORY_MAX_SECONDS} seconds at most.`;
+
+// One video: its first frame (it plays, too), what it is posted as, its name, length and size.
+// `uses` is what it is posted as: ['reel'], ['story'], both, or nothing. `describe(seconds)` gives
+// the sentence under the name, { text, warn }; `controls` are the buttons and the role field.
+function clipCard({ src, name, seconds, size, uses, describe, controls = [], onLength }) {
+  const meta = el('span', { class: 'clip-meta muted small' });
+  const says = el('p', { class: 'clip-says small' });
+  const badges = el('div', { class: 'badges' }, uses.length ? uses.map(badge) : el('span', { class: 'badge' }, 'Not posted'));
+  const fill = (length) => {
+    meta.textContent = [length ? lengthOf(length) : null, sizeOf(size)].filter(Boolean).join(' · ');
+    const { text, warn, noStory } = describe(length ?? 0);
+    says.textContent = text;
+    says.classList.toggle('warn', Boolean(warn));
+    // A video that would be the Story but is too long for one: the word stays, crossed out.
+    for (const mark of badges.querySelectorAll('.badge.story')) {
+      mark.classList.toggle('off', Boolean(noStory));
+      mark.title = noStory ? 'Not posted as a Story: the video is too long' : '';
+    }
+  };
+  const label = `${uses.length ? `${uses.map((role) => ROLE_NAME[role]).join(' and ')} video` : 'Video that is not posted'}: ${name}`;
+  // "#t=0.1" makes every browser show the first frame without loading the whole video.
+  const video = el('video', { src: `${src}#t=0.1`, controls: true, preload: 'metadata', muted: true, playsInline: true, 'aria-label': label });
+  if (!seconds) {
+    video.addEventListener('loadedmetadata', () => {
+      if (!Number.isFinite(video.duration)) return;
+      fill(video.duration);
+      onLength?.(video.duration);
+    });
+  }
+  fill(seconds);
+  return el('div', { class: `clip ${uses.join(' ')}`, role: 'group', 'aria-label': label, 'data-role': uses[0] ?? 'none' },
+    el('div', { class: 'clip-frame' }, video),
+    el('div', { class: 'clip-body' },
+      badges, el('strong', { class: 'clip-name', title: name }, name), meta, says,
+      controls.length ? el('div', { class: 'clip-actions' }, controls) : null));
+}
+
+// The field that says what a video is. With two videos they are the Reel and the Story; one video
+// alone is both, or the Story only.
+function roleField(role, pair, onChange) {
+  const select = el('select', { 'aria-label': 'Post this video as', title: pair ? 'The other video takes the other role' : '' },
+    el('option', { value: 'reel' }, pair ? 'Reel' : 'Reel and Story'),
+    el('option', { value: 'story' }, pair ? 'Story' : 'Story only'));
+  select.value = role;
+  select.addEventListener('change', () => onChange(select.value));
+  return el('label', { class: 'clip-role' }, el('span', {}, 'Post as'), select);
+}
+
+// A file operation in the post dialog. What was typed in the dialog is saved first, so that nothing
+// is lost when the dialog shows the post again; then the focus goes back to where the work was.
+async function changeFiles(doing, work, focusRole) {
+  const box = $('postVideos');
+  try {
+    await savePost();
+    setMessage('postMessage', doing);
+    box.classList.add('busy');
+    for (const control of box.querySelectorAll('button, select')) control.disabled = true;
+    await work();
+    delete box.dataset.shown;
+    await refresh();
+    (box.querySelector(`[data-role="${focusRole}"] :is(select, button)`) ?? box.querySelector('select, button'))?.focus();
+  } catch (error) {
+    delete box.dataset.shown;
+    const post = posts.find((p) => p.id === openId);
+    if (post) showVideos(post);
+    setMessage('postMessage', error.message, true);
+  } finally { box.classList.remove('busy'); }
+}
+
+// Opens the file chooser for a video that becomes the Reel video or the Story video of the post.
+function pickVideo(post, role) {
+  const input = $('videoPick');
+  input.value = '';
+  input.onchange = () => {
+    const file = input.files[0];
+    if (!file) return;
+    let name = safeName(file.name);
+    if (!IS_VIDEO.test(name)) return setMessage('postMessage', 'Choose an MP4 or MOV video.', true);
+    // Never onto the file of the other video, whatever the new one is called.
+    const holder = post.files.find((f) => f.type === 'video' && f.role === role);
+    if (post.files.some((f) => f.name === name && f !== holder)) name = `${role}-${name}`;
+    changeFiles(`Uploading ${file.name}… a long video takes a while.`,
+      () => api('PUT', `/api/posts/${post.id}/files/${encodeURIComponent(name)}?role=${role}&replace=1`, file), role);
+  };
+  input.click();
+}
+
+function showVideos(post) {
+  const box = $('postVideos');
+  const all = post.files.filter((f) => f.type === 'video');
+  const locked = post.state === 'done' || post.parts.some((p) => p.status === 'published' || p.status === 'publishing');
+  // Drawn again only when something changed, so that a video that is playing is left alone.
+  const signature = JSON.stringify([post.id, locked, all]);
+  if (box.dataset.shown === signature) return;
+  box.dataset.shown = signature;
+  const reel = all.find((f) => f.role === 'reel');
+  const story = all.find((f) => f.role === 'story');
+  const address = (file) => `/api/posts/${post.id}/files/${encodeURIComponent(file.name)}`;
+
+  const card = (file, uses) => {
+    const role = uses.includes('reel') ? 'reel' : 'story';
+    const describe = (seconds) => {
+      const long = seconds > STORY_MAX_SECONDS;
+      if (!uses.length) return { text: 'This post already has a video for the Reel. This one is not posted.' };
+      if (uses.length === 2) {
+        return long ? { text: `Posted as the Reel only. ${tooLong()} Add a shorter Story video.`, warn: true, noStory: true }
+          : { text: 'This one video is posted as the Reel and as the Story.' };
+      }
+      if (role === 'reel') return { text: 'Posted as the Reel.' };
+      if (long) return { text: `${tooLong()} Replace it with a shorter one.`, warn: true, noStory: true };
+      return { text: reel ? 'Posted as the Story.' : 'Posted as the Story only. This post has no Reel.' };
+    };
+    const what = uses.length ? `the ${ROLE_NAME[role]} video` : file.name;
+    const controls = locked ? [] : [
+      uses.length ? roleField(role, Boolean(reel && story), (next) => changeFiles('Changing…',
+        () => api('PATCH', `${address(file)}`, { role: next }), reel && story ? role : next)) : null,
+      uses.length ? el('button', { type: 'button', class: 'action', 'aria-label': `Replace ${what} with another file`, on: { click: () => pickVideo(post, role) } }, 'Replace…') : null,
+      el('button', { type: 'button', class: 'action danger', 'aria-label': `Remove ${what} from this post`, on: { click: () => {
+        if (!confirm(`Remove ${file.name} from "${post.title}"? The file is deleted from the service.`)) return;
+        changeFiles('Removing…', () => api('DELETE', address(file)), role);
+      } } }, 'Remove'),
+    ];
+    // The length and the size in the address: a file that was replaced under the same name is fetched again.
+    return clipCard({ src: `${address(file)}?v=${file.size}-${file.seconds ?? 0}`, name: file.name, seconds: file.seconds, size: file.size, uses, describe, controls });
+  };
+  // The place of a video that is not there, with the way to add it.
+  const empty = (role, text) => el('div', { class: 'clip vacant', role: 'group', 'aria-label': `No ${ROLE_NAME[role]} video`, 'data-role': role },
+    el('div', { class: 'clip-body' },
+      el('div', { class: 'badges' }, badge(role)),
+      el('strong', {}, role === 'story' && reel ? 'No Story video of its own' : `No ${ROLE_NAME[role]} video`),
+      el('p', { class: 'small muted' }, text),
+      el('div', { class: 'clip-actions' }, el('button', { type: 'button', class: 'action', on: { click: () => pickVideo(post, role) } }, `Add a ${ROLE_NAME[role]} video…`))));
+
+  const cards = [];
+  if (reel) cards.push(card(reel, story ? ['reel'] : ['reel', 'story']));
+  else if (!locked) cards.push(empty('reel', story ? 'No Reel is posted. A Story video is never posted as a Reel.' : 'Add the video that is posted as the Reel.'));
+  if (story) cards.push(card(story, ['story']));
+  else if (!locked) cards.push(empty('story', reel ? 'The Story shows the Reel video. Add a shorter cut, 60 seconds at most, to give the Story its own video.' : 'Add a video of 60 seconds at most that is posted as the Story.'));
+  for (const file of all) if (file !== reel && file !== story) cards.push(card(file, []));
+  box.replaceChildren(...cards);
+  box.hidden = !cards.length;
+}
+
 function partRow(post, part) {
   const state = stateOf(part);
   const locked = part.status === 'published' || part.status === 'publishing';
-  const seconds = post.files.find((f) => f.type === 'video')?.seconds;
+  const clip = part.video ? post.files.find((f) => f.name === part.video) : null;
+  const length = clip?.seconds ? `, ${lengthOf(clip.seconds)}` : '';
   const count = part.kind === 'carousel' ? `${part.files} picture${part.files === 1 ? '' : 's'}`
-    : part.kind === 'story' ? (part.note && !part.enabled ? part.note : 'visible for 24 hours')
-      : seconds ? `video, ${Math.round(seconds)} s` : 'video';
+    : part.kind === 'reel' ? `video${length}`
+      : part.note && !part.enabled ? part.note
+        : `${clip ? `${clip.role === 'story' ? 'its own video' : 'the Reel video'}${length} · ` : ''}visible for 24 hours`;
   const toggle = el('label', { class: 'switch', title: 'Post this part' },
     el('input', { type: 'checkbox', checked: part.enabled, disabled: locked, 'data-kind': part.kind, 'data-field': 'enabled', 'aria-label': `Post the ${kindLabel(part)}` }), el('span'));
   const when = locked
@@ -471,13 +626,10 @@ function fillPost(post) {
   $('postTitle').value = post.title;
   $('postCaption').value = post.caption;
   $('postCaption').readOnly = post.parts.some((p) => p.status === 'published' || p.status === 'publishing');
-  $('postMedia').replaceChildren(...post.files.map((file) => {
-    const src = `/api/posts/${post.id}/files/${encodeURIComponent(file.name)}`;
-    return file.type === 'video'
-      ? el('video', { src, controls: true, preload: 'metadata', muted: true })
-      : el('img', { src, alt: file.alt || file.name, loading: 'lazy' });
-  }));
-  $('postMedia').hidden = !post.files.length;
+  const pictures = post.files.filter((file) => file.type === 'image');
+  $('postMedia').replaceChildren(...pictures.map((file) => el('img', { src: `/api/posts/${post.id}/files/${encodeURIComponent(file.name)}`, alt: file.alt || file.name, loading: 'lazy' })));
+  $('postMedia').hidden = !pictures.length;
+  showVideos(post);
   showLocation(post);
   $('postParts').replaceChildren(...post.parts.map((part) => partRow(post, part)));
   $('postSave').hidden = done;
@@ -497,7 +649,8 @@ function setMessage(id, text, bad = false) {
   $(id).className = `message${bad ? ' bad' : ''}`;
 }
 
-for (const type of ['input', 'change']) $('postForm').addEventListener(type, () => { postEdited = true; });
+// The fields of a video do their work at once: they are not something that waits for Save.
+for (const type of ['input', 'change']) $('postForm').addEventListener(type, (event) => { if (!event.target.closest('#postVideos')) postEdited = true; });
 
 async function savePost() {
   const post = posts.find((p) => p.id === openId);
@@ -549,8 +702,49 @@ $('postDelete').addEventListener('click', async () => {
 
 // --- new post --------------------------------------------------------------------------------
 
+// The videos chosen for a new post, each with its first frame and what it will be posted as. One
+// video is the Reel and the Story; of two, one is the Reel and the other the Story. The names decide
+// first (a name that starts with "story" is the Story video), and the fields change it.
+let newClips = [];   // { file, url, role, seconds }
+
+function chooseNewVideos() {
+  for (const clip of newClips) URL.revokeObjectURL(clip.url);
+  const files = [...$('newFiles').files].filter((file) => IS_VIDEO.test(file.name)).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  newClips = files.map((file) => ({ file, url: URL.createObjectURL(file), role: /^story/i.test(file.name) ? 'story' : 'reel', seconds: null }));
+  if (newClips.length === 2 && newClips[0].role === newClips[1].role) newClips[1].role = newClips[0].role === 'reel' ? 'story' : 'reel';
+  showNewVideos();
+}
+
+function showNewVideos() {
+  const box = $('newVideos');
+  box.hidden = !newClips.length;
+  if (newClips.length > 2) {
+    return box.replaceChildren(el('p', { class: 'error-text' }, `A post takes one video for the Reel and one for the Story. You chose ${newClips.length} videos.`));
+  }
+  const pair = newClips.length === 2;
+  box.replaceChildren(...newClips.map((clip) => {
+    const uses = pair || clip.role === 'story' ? [clip.role] : ['reel', 'story'];
+    const describe = (seconds) => {
+      const long = seconds > STORY_MAX_SECONDS;
+      if (uses.length === 2) return long ? { text: `Will be the Reel only. ${tooLong()} Choose a second, shorter video for the Story.`, warn: true, noStory: true } : { text: 'This one video will be the Reel and the Story.' };
+      if (clip.role === 'reel') return { text: 'Will be the Reel.' };
+      if (long) return { text: `${tooLong()} The Story will be switched off.`, warn: true, noStory: true };
+      return { text: pair ? 'Will be the Story.' : 'Will be the Story only. This post gets no Reel.' };
+    };
+    const field = roleField(clip.role, pair, (next) => {
+      clip.role = next;
+      for (const other of newClips) if (other !== clip) other.role = next === 'reel' ? 'story' : 'reel';
+      showNewVideos();
+      [...$('newVideos').querySelectorAll('select')][newClips.indexOf(clip)]?.focus();
+    });
+    return clipCard({ src: clip.url, name: clip.file.name, seconds: clip.seconds, size: clip.file.size, uses, describe, controls: [field], onLength: (seconds) => { clip.seconds = seconds; } });
+  }));
+}
+$('newFiles').addEventListener('change', chooseNewVideos);
+
 $('newPost').addEventListener('click', () => {
   $('newForm').reset();
+  chooseNewVideos();
   setMessage('newMessage', '');
   $('newDialog').showModal();
 });
@@ -558,6 +752,7 @@ $('newPost').addEventListener('click', () => {
 $('newForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const files = [...$('newFiles').files];
+  if (newClips.length > 2) return setMessage('newMessage', 'Choose at most two videos: one for the Reel and one for the Story.', true);
   const button = $('newCreate');
   button.disabled = true;
   let id = null;
@@ -566,8 +761,8 @@ $('newForm').addEventListener('submit', async (event) => {
     id = post.id;
     for (const [i, file] of files.entries()) {
       setMessage('newMessage', `Uploading ${i + 1} of ${files.length}: ${file.name}`);
-      const name = file.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[^A-Za-z0-9]+/, '');
-      await api('PUT', `/api/posts/${id}/files/${encodeURIComponent(name)}`, file);
+      const role = newClips.find((clip) => clip.file === file)?.role;
+      await api('PUT', `/api/posts/${id}/files/${encodeURIComponent(safeName(file.name))}${role ? `?role=${role}` : ''}`, file);
     }
     await api('POST', `/api/posts/${id}/schedule`, $('newDate').value ? { date: $('newDate').value } : {});
     $('newDialog').close();

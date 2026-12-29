@@ -217,3 +217,50 @@ test('with a location, a failure that is not about the place still fails the par
   assert.equal(outage.post.parts[0].status, 'failed');
   assert.equal(outage.instagram.calls.filter((c) => c.name === 'carousel').length, 1);
 });
+
+// --- a Reel video and a Story video ---------------------------------------------------------
+
+const nameOf = (url) => decodeURIComponent(url.split('/').at(-1));
+
+test('the Reel is made of the Reel video and the Story of the Story video; the location goes on the Reel only', async () => {
+  const w = world({ names: ['01.jpg', '02.jpg', 'reel.mp4', 'story.mp4'], location: { id: '4242', name: 'Old Lighthouse' } });
+  await w.publisher.tick();
+  w.state.now = new Date(2026, 11, 23, 18, 0);
+  await w.publisher.tick();
+  assert.deepEqual(w.post.parts.map((p) => p.status), ['published', 'published', 'published']);
+  const reel = w.instagram.calls.find((c) => c.name === 'reel').args;
+  const story = w.instagram.calls.find((c) => c.name === 'story').args;
+  assert.equal(nameOf(reel.url), 'reel.mp4');
+  assert.equal(reel.locationId, '4242');
+  assert.equal(nameOf(story.url), 'story.mp4');
+  assert.deepEqual(Object.keys(story).sort(), ['url', 'video'], 'a Story takes no caption and no location');
+  assert.equal(story.video, true);
+  assert.deepEqual(w.seenPublic.map((s) => s.files), [['01.jpg', '02.jpg'], ['reel.mp4'], ['story.mp4']], 'each part made only its own file public');
+  assert.ok(w.publisher.activity().lines.some((l) => l.text === 'Sending the Story to Instagram, with its own video'));
+  assert.equal(w.post.state, 'done');
+});
+
+test('one video alone is still sent twice: as the Reel and as the Story', async () => {
+  const w = world({ names: ['reel.mp4'] });
+  await w.publisher.tick();
+  assert.equal(nameOf(w.instagram.calls.find((c) => c.name === 'reel').args.url), 'reel.mp4');
+  assert.equal(nameOf(w.instagram.calls.find((c) => c.name === 'story').args.url), 'reel.mp4');
+  assert.ok(w.publisher.activity().lines.some((l) => l.text === 'Sending the Story to Instagram'));
+});
+
+test('a Story video alone is published as a Story, and no Reel is made of it', async () => {
+  const w = world({ names: ['01.jpg', '02.jpg', 'story.mp4'] });
+  assert.deepEqual(w.post.parts.map((p) => p.kind), ['carousel', 'story']);
+  await w.publisher.tick();
+  assert.equal(w.instagram.calls.some((c) => c.name === 'reel'), false);
+  assert.equal(nameOf(w.instagram.calls.find((c) => c.name === 'story').args.url), 'story.mp4');
+  assert.equal(w.post.state, 'done');
+});
+
+test('a switched-off Story stays off with two videos: only the Reel video is sent', async () => {
+  const w = world({ names: ['reel.mp4', 'story.mp4'] });
+  w.post.parts.find((p) => p.kind === 'story').enabled = false;
+  await w.publisher.tick();
+  assert.deepEqual(w.instagram.calls.filter((c) => ['reel', 'story'].includes(c.name)).map((c) => c.name), ['reel']);
+  assert.deepEqual(w.seenPublic.map((s) => s.files), [['reel.mp4']], 'the Story video never became public');
+});

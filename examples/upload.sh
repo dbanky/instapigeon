@@ -6,8 +6,9 @@
 #   ./upload.sh "Title" caption.txt folder-with-files [first-day]
 #
 # The folder holds the pictures (01.jpg, 02.jpg, ... become the carousel, in name order) and, if you
-# have one, a video (reel.mp4 becomes the Reel and the Story). first-day is optional, e.g. 2026-12-24;
-# without it the post takes the next free day at your usual time.
+# have one, a video (reel.mp4 becomes the Reel and the Story). A second video whose name starts with
+# "story" (story.mp4) is posted as the Story instead of the Reel video. first-day is optional, e.g.
+# 2026-12-24; without it the post takes the next free day at your usual time.
 set -eu
 
 [ $# -ge 3 ] || { echo "usage: $0 \"Title\" caption.txt folder [YYYY-MM-DD]" >&2; exit 2; }

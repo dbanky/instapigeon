@@ -2,9 +2,15 @@
 //
 // A post is one story told up to three ways, its "parts":
 //   carousel  the pictures (2 to 20; a single picture is posted as a plain photo)
-//   reel      the video
-//   story     the same video (or a picture) as a 24-hour Story
+//   reel      the Reel video
+//   story     a 24-hour Story: the Story video if the post has one, otherwise the Reel video
+//             (or, when asked for, a picture)
 // Each part has its own time, can be switched off, and is published on its own.
+//
+// A video has a role, `reel` or `story`, and a post holds at most one video of each. The role is
+// given with the upload, or follows from the name: a file whose name starts with "story" is the
+// Story video, every other video is the Reel video. One Reel video alone is the Reel and the Story,
+// as it always was. A Story video alone is a Story and nothing else: it is never posted as a Reel.
 //
 // A post can carry a location: { id, name }. The id is what Instagram tags the photo, carousel and
 // Reel with (the id of a Facebook Page that has an address); the name is only what the page shows.
@@ -63,7 +69,7 @@ export function newPost({ title, caption, alt, location } = {}, now = new Date()
     location: checkLocation(location),
     state: 'draft',            // draft (uploading) -> scheduled -> done (history, media deleted)
     createdAt: now.toISOString(),
-    files: [],                 // { name, type, size, alt }
+    files: [],                 // { name, type, size, alt }, a video also { role, seconds }
     parts: [],
   };
   post.alt = {};
@@ -74,25 +80,103 @@ export function newPost({ title, caption, alt, location } = {}, now = new Date()
   return post;
 }
 
-export function addFile(post, name, size) {
+export const ROLES = ['reel', 'story'];
+const ROLE_NAME = { reel: 'Reel', story: 'Story' };
+const other = (role) => (role === 'reel' ? 'story' : 'reel');
+
+// The role a video has when none is given: by its name.
+export const roleByName = (name) => (/^story/i.test(name) ? 'story' : 'reel');
+// Videos stored before there were roles have none: they are Reel videos, as they were then.
+export const roleOf = (file) => (file.type === 'video' ? file.role ?? 'reel' : null);
+
+function checkRole(role) {
+  if (!ROLES.includes(role)) throw new PostError('role must be "reel" or "story".');
+  return role;
+}
+
+function changeable(post) {
   if (post.state === 'done') throw new PostError('This post is already published.');
   if (post.parts.some((p) => p.status === 'publishing' || p.status === 'published')) {
     throw new PostError('Files cannot change once a part of this post has been published.');
   }
+}
+
+const images = (post) => post.files.filter((f) => f.type === 'image').map((f) => f.name);
+// The video of each role: { reel, story }, each a file or null. `story` is only a Story video of
+// its own; without one the Story takes the Reel video (see storyVideo).
+export function videos(post) {
+  const all = post.files.filter((f) => f.type === 'video');
+  return { reel: all.find((f) => roleOf(f) === 'reel') ?? null, story: all.find((f) => roleOf(f) === 'story') ?? null };
+}
+const storyVideo = (post) => { const { reel, story } = videos(post); return story ?? reel; };
+
+// Adds an uploaded file, or takes note that a file was uploaded again.
+// A video gets a role: `role` if given, otherwise by its name. A post holds one video of each role:
+// a second one is refused, unless `replace` says that it takes the place of the first.
+// After this, post.files may have lost the replaced video: the caller removes what is gone from disk.
+export function addFile(post, name, size, { role, replace = false } = {}) {
+  changeable(post);
+  const type = fileType(name);
+  if (role !== undefined) {
+    checkRole(role);
+    if (type !== 'video') throw new PostError('Only a video has a role.');
+  }
   const existing = post.files.find((f) => f.name === name);
-  if (existing) { existing.size = size; return existing; }
-  const file = { name, type: fileType(name), size, alt: post.alt?.[name] ?? '' };
+  if (existing) {
+    existing.size = size;
+    if (role !== undefined && role !== roleOf(existing)) setRole(post, name, role);
+    return existing;
+  }
+  if (type === 'image' && post.state === 'scheduled' && images(post).length >= 20) {
+    throw new PostError('A carousel takes at most 20 pictures; this post has 20 already.');
+  }
+  const file = { name, type, size, alt: post.alt?.[name] ?? '' };
+  if (type === 'video') {
+    file.role = role ?? roleByName(name);
+    const holder = videos(post)[file.role];
+    if (holder && !replace) {
+      const free = !videos(post)[other(file.role)];
+      throw new PostError(`This post already has a ${ROLE_NAME[file.role]} video (${holder.name}). `
+        + (free ? `Upload this one as the ${ROLE_NAME[other(file.role)]} video with ?role=${other(file.role)}, or put` : 'Put')
+        + ` it in the place of ${holder.name} with ?role=${file.role}&replace=1.`);
+    }
+    if (holder) post.files = post.files.filter((f) => f !== holder);
+  }
   post.files.push(file);
   post.files.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   return file;
 }
 
-const images = (post) => post.files.filter((f) => f.type === 'image').map((f) => f.name);
-const video = (post) => post.files.find((f) => f.type === 'video')?.name ?? null;
+// Makes a video the Reel video or the Story video. If the post has another video in that role, the
+// two change places.
+export function setRole(post, name, role) {
+  changeable(post);
+  checkRole(role);
+  const file = post.files.find((f) => f.name === name);
+  if (!file) throw new PostError('There is no such file.');
+  if (file.type !== 'video') throw new PostError('Only a video has a role.');
+  if (roleOf(file) === role) return file;
+  const holder = videos(post)[role];
+  if (holder) holder.role = other(role);
+  file.role = role;
+  return file;
+}
+
+// Takes a file out of the post. A scheduled post keeps at least one picture or video.
+export function removeFile(post, name) {
+  changeable(post);
+  if (!post.files.some((f) => f.name === name)) throw new PostError('There is no such file.');
+  if (post.state === 'scheduled' && post.files.length === 1) {
+    throw new PostError('This is the only file of the post. Upload another one first, or delete the post.');
+  }
+  post.files = post.files.filter((f) => f.name !== name);
+}
 
 // Instagram takes Stories of up to 60 seconds; a longer video is still a Reel, but not a Story.
 export const STORY_MAX_SECONDS = 60;
-const tooLongForStory = (post) => (post.files.find((f) => f.type === 'video')?.seconds ?? 0) > STORY_MAX_SECONDS;
+const LONG_NOTE = `Off: the video is longer than ${STORY_MAX_SECONDS} seconds.`;
+// Is the video that the Story would use too long for a Story?
+const tooLongForStory = (post, name = storyVideo(post)?.name) => (post.files.find((f) => f.name === name)?.seconds ?? 0) > STORY_MAX_SECONDS;
 
 // Days that already have something planned, so a new post can be given a free one.
 export function takenDays(posts, exceptId) {
@@ -122,7 +206,8 @@ export function schedulePost(post, wishes = {}, { settings, posts = [], now = ne
     throw new PostError('This post has already started publishing.');
   }
   const pics = images(post);
-  const clip = video(post);
+  const reelClip = videos(post).reel?.name ?? null;
+  const clip = storyVideo(post)?.name ?? null;   // what the Story shows: its own video, or the Reel's
   if (!pics.length && !clip) throw new PostError('Upload at least one picture or one video first.');
   if (pics.length > 20) throw new PostError(`A carousel takes at most 20 pictures; this post has ${pics.length}.`);
   if (wishes.date !== undefined && !isDay(wishes.date)) throw new PostError('date must look like 2026-12-24.');
@@ -131,7 +216,8 @@ export function schedulePost(post, wishes = {}, { settings, posts = [], now = ne
   const wants = (kind) => wishes[kind] ?? {};
   const kinds = [];
   if (pics.length) kinds.push('carousel');
-  if (clip) kinds.push('reel', 'story');
+  if (reelClip) kinds.push('reel');
+  if (clip) kinds.push('story');
   else if (wishes.story?.enabled === true) kinds.push('story');   // a picture as a Story, only when asked for
 
   const hours = kinds.includes('carousel') && kinds.includes('reel') ? settings.reelOffsetHours : 0;
@@ -155,14 +241,55 @@ export function schedulePost(post, wishes = {}, { settings, posts = [], now = ne
     const when = wish.when ?? defaults[kind];
     if (!isStamp(when)) throw new PostError(`${kind}: the time must look like 2026-12-24T18:00.`);
     if (wish.enabled !== undefined && typeof wish.enabled !== 'boolean') throw new PostError(`${kind}: enabled must be true or false.`);
-    const long = kind === 'story' && clip && tooLongForStory(post);
-    if (long && wish.enabled === true) throw new PostError(`story: the video is longer than ${STORY_MAX_SECONDS} seconds, which Instagram does not take as a Story.`);
+    const long = kind === 'story' && clip && tooLongForStory(post, clip);
+    if (long && wish.enabled === true) throw new PostError(`story: ${videos(post).story ? 'the Story video' : 'the video'} is longer than ${STORY_MAX_SECONDS} seconds, which Instagram does not take as a Story.`);
     const enabled = wish.enabled ?? !long;
     if (enabled && when < nowStamp) throw new PostError(`${kind}: ${when.replace('T', ' ')} is in the past.`);
-    const files = kind === 'carousel' ? pics : [kind === 'story' ? (clip ?? pics[0]) : clip];
-    return { kind, enabled, when, status: 'scheduled', files, ...(long && { note: `Off: the video is longer than ${STORY_MAX_SECONDS} seconds.` }) };
+    const files = kind === 'carousel' ? pics : [kind === 'story' ? (clip ?? pics[0]) : reelClip];
+    return { kind, enabled, when, status: 'scheduled', files, ...(long && { note: LONG_NOTE }) };
   });
   post.state = 'scheduled';
+  return post;
+}
+
+// After the files of a scheduled post changed (a video added, replaced, removed, or given another
+// role): every part gets the files it now stands for. Parts that stay keep their time and switch; a
+// part whose files are gone goes; a part that is new takes the time of the part it belongs to. A
+// Story whose video is too long is switched off, and switched on again when a shorter one arrives.
+// Nothing is ever switched on with a time that is already over, so nothing goes out by surprise.
+export function reviseParts(post, { settings, now = new Date() }) {
+  if (post.state !== 'scheduled') return post;
+  const nowStamp = stamp(now);
+  const pics = images(post);
+  const reelClip = videos(post).reel?.name ?? null;
+  const clip = storyVideo(post)?.name ?? null;
+  const old = Object.fromEntries(post.parts.map((part) => [part.kind, part]));
+  const fresh = (kind, when, files) => ({
+    kind, enabled: when >= nowStamp, when, status: 'scheduled', files,
+    ...(when < nowStamp && { note: 'Off: its time is over. Give it a new time.' }),
+  });
+  const first = post.parts[0];
+  const parts = [];
+  if (pics.length) parts.push(old.carousel ? { ...old.carousel, files: pics } : fresh('carousel', (old.reel ?? first).when, pics));
+  if (reelClip) {
+    parts.push(old.reel ? { ...old.reel, files: [reelClip] }
+      : fresh('reel', old.carousel ? addHours(old.carousel.when, settings.reelOffsetHours) : first.when, [reelClip]));
+  }
+  if (clip) {
+    const reel = parts.find((part) => part.kind === 'reel');
+    const story = old.story ? { ...old.story, files: [clip] } : fresh('story', (reel ?? first).when, [clip]);
+    const long = tooLongForStory(post, clip);
+    if (long && (story.enabled || !old.story)) Object.assign(story, { enabled: false, note: LONG_NOTE });
+    else if (!long && story.note === LONG_NOTE) {
+      delete story.note;
+      story.enabled = story.when >= nowStamp;
+    }
+    parts.push(story);
+  } else if (old.story && pics.length) {
+    const { note, ...story } = old.story;   // a picture as a Story
+    parts.push({ ...story, files: [pics[0]] });
+  }
+  post.parts = parts;
   return post;
 }
 
@@ -174,10 +301,11 @@ export function editPart(post, kind, changes, now = new Date()) {
   if (part.status === 'publishing') throw new PostError(`The ${kind} is being published right now.`);
   if (changes.enabled !== undefined) {
     if (typeof changes.enabled !== 'boolean') throw new PostError('enabled must be true or false.');
-    if (changes.enabled && kind === 'story' && part.files[0] && fileType(part.files[0]) === 'video' && tooLongForStory(post)) {
+    if (changes.enabled && kind === 'story' && part.files[0] && fileType(part.files[0]) === 'video' && tooLongForStory(post, part.files[0])) {
       throw new PostError(`The video is longer than ${STORY_MAX_SECONDS} seconds, which Instagram does not take as a Story.`);
     }
     part.enabled = changes.enabled;
+    if (part.enabled) delete part.note;
   }
   if (changes.when !== undefined) {
     if (!isStamp(changes.when)) throw new PostError('The time must look like 2026-12-24T18:00.');
@@ -213,6 +341,8 @@ export function isFinished(post) {
     && post.parts.every((p) => p.status === 'published' || !p.enabled);
 }
 
+export const viewFile = ({ name, type, size, alt, seconds, ...file }) => ({ name, type, size, alt, ...(type === 'video' && { role: roleOf({ type, ...file }) }), ...(seconds && { seconds }) });
+
 // What the API returns. Internal bookkeeping (container ids, public folder names) stays inside.
 export function view(post) {
   return {
@@ -222,10 +352,11 @@ export function view(post) {
     location: post.location ?? null,
     state: post.state,
     createdAt: post.createdAt,
-    files: post.state === 'done' ? [] : post.files.map(({ name, type, size, alt, seconds }) => ({ name, type, size, alt, ...(seconds && { seconds }) })),
-    // location: the place this part was published with; warning: what did not go as planned, although it is out.
+    // role: what a video is, "reel" or "story". A Reel video is also the Story when there is no Story video.
+    files: post.state === 'done' ? [] : post.files.map(viewFile),
+    // video: the file a Reel or a video Story is made of. location: the place this part was published with; warning: what did not go as planned, although it is out.
     parts: post.parts.map(({ kind, enabled, when, status, files, publishedAt, link, error, note, location, warning }) => ({
-      kind, enabled, when, status, files: files.length, ...(note && { note }), ...(publishedAt && { publishedAt }), ...(link && { link }), ...(error && { error }),
+      kind, enabled, when, status, files: files.length, ...(kind !== 'carousel' && files[0] && fileType(files[0]) === 'video' && { video: files[0] }), ...(note && { note }), ...(publishedAt && { publishedAt }), ...(link && { link }), ...(error && { error }),
       ...(location && { location }), ...(warning && { warning }),
     })),
   };

@@ -10,7 +10,7 @@ import { addDays, stamp } from '../src/time.mjs';
 import { hashPassword } from '../src/password.mjs';
 import { createAuth, createGuard } from '../src/web/auth.mjs';
 import { createWebServer } from '../src/web/server.mjs';
-import { JPEG, MP4, fakeInstagram, folders } from './helpers.mjs';
+import { JPEG, MP4, fakeInstagram, folders, putMedia } from './helpers.mjs';
 
 const API_TOKEN = 'an-api-token-for-tests';
 const WEB = { username: 'admin', password: 'a-web-password' };
@@ -171,4 +171,77 @@ test('a search that Instagram refuses is answered with its reason', async () => 
     assert.equal(refused.status, 502);
     assert.match(refused.data.error, /This token may not search Pages/);
   } finally { instagram.locations = real; }
+});
+
+test('a Reel video and a Story video: roles with the upload, changed, replaced and removed through the API', async () => {
+  const { data: { id } } = await json('POST', '/api/posts', { body: { title: 'Two videos' } });
+  const put = (name, query = '') => json('PUT', `/api/posts/${id}/files/${name}${query}`, { body: MP4 });
+  const onDisk = (name) => existsSync(join(dirs.dataDir, 'media', id, name));
+  const roles = (post) => post.files.filter((f) => f.type === 'video').map((f) => [f.name, f.role]);
+
+  assert.deepEqual((await put('reel.mp4')).data, { name: 'reel.mp4', type: 'video', size: MP4.length, alt: '', role: 'reel' });
+  assert.equal((await put('story.mp4')).data.role, 'story', 'by its name');
+  const refused = await put('third.mp4');
+  assert.equal(refused.status, 400);
+  assert.match(refused.data.error, /already has a Reel video \(reel\.mp4\)/);
+  assert.equal(onDisk('third.mp4'), false, 'a refused upload leaves nothing behind');
+  assert.equal((await put('x.mp4', '?role=main')).status, 400);
+  assert.equal((await json('PUT', `/api/posts/${id}/files/01.jpg?role=story`, { body: JPEG })).status, 400);
+
+  const scheduled = (await json('POST', `/api/posts/${id}/schedule`, { body: { date: addDays(stamp().slice(0, 10), 5) } })).data;
+  assert.deepEqual(scheduled.parts.map((p) => [p.kind, p.video]), [['reel', 'reel.mp4'], ['story', 'story.mp4']]);
+  const times = scheduled.parts.map((p) => p.when);
+
+  // a new cut takes the place of the Story video; the old file leaves the disk
+  assert.equal((await put('cut-2.mp4', '?role=story&replace=1')).data.role, 'story');
+  assert.equal(onDisk('story.mp4'), false);
+  assert.equal((await call('GET', `/api/posts/${id}/files/story.mp4`)).status, 404);
+  let post = (await json('GET', `/api/posts/${id}`)).data;
+  assert.deepEqual(roles(post), [['cut-2.mp4', 'story'], ['reel.mp4', 'reel']]);
+  assert.deepEqual(post.parts.map((p) => [p.kind, p.video, p.when]), [['reel', 'reel.mp4', times[0]], ['story', 'cut-2.mp4', times[1]]], 'the scheduled parts follow, with their times');
+
+  // the two change places
+  post = (await json('PATCH', `/api/posts/${id}/files/cut-2.mp4`, { body: { role: 'reel' } })).data;
+  assert.deepEqual(roles(post), [['cut-2.mp4', 'reel'], ['reel.mp4', 'story']]);
+  assert.deepEqual(post.parts.map((p) => [p.kind, p.video]), [['reel', 'cut-2.mp4'], ['story', 'reel.mp4']]);
+  assert.equal((await json('PATCH', `/api/posts/${id}/files/cut-2.mp4`, { body: { role: 'both' } })).status, 400);
+  assert.equal((await json('PATCH', `/api/posts/${id}/files/cut-2.mp4`, { body: {} })).status, 400);
+  assert.equal((await json('PATCH', `/api/posts/${id}/files/nothing.mp4`, { body: { role: 'reel' } })).status, 404);
+
+  // without the Reel video there is no Reel: the Story video is not promoted
+  post = (await json('DELETE', `/api/posts/${id}/files/cut-2.mp4`)).data;
+  assert.equal(onDisk('cut-2.mp4'), false);
+  assert.deepEqual(roles(post), [['reel.mp4', 'story']]);
+  assert.deepEqual(post.parts.map((p) => [p.kind, p.video]), [['story', 'reel.mp4']]);
+  const last = await json('DELETE', `/api/posts/${id}/files/reel.mp4`);
+  assert.equal(last.status, 400);
+  assert.match(last.data.error, /only file of the post/);
+  assert.equal(onDisk('reel.mp4'), true);
+
+  // saved: the roles are in the data file, and come back from it
+  assert.deepEqual(createStore(dirs.dataDir).get(id).files.map((f) => [f.name, f.role]), [['reel.mp4', 'story']]);
+  await call('DELETE', `/api/posts/${id}`);
+});
+
+test('a post stored by an older version keeps working: its one video is the Reel and the Story', async () => {
+  // As 0.5.1 wrote it: no role on the video, the parts with their file names.
+  const day = addDays(stamp().slice(0, 10), 6);
+  const old = { id: 'abcdef012345', title: 'From before', caption: 'Old', location: null, state: 'scheduled', createdAt: '2026-12-20T10:00:00.000Z', alt: {},
+    files: [{ name: 'story-of-a-bridge.mp4', type: 'video', size: MP4.length, alt: '', seconds: 40 }],
+    parts: [{ kind: 'reel', enabled: true, when: `${day}T18:00`, status: 'scheduled', files: ['story-of-a-bridge.mp4'] },
+      { kind: 'story', enabled: true, when: `${day}T18:00`, status: 'scheduled', files: ['story-of-a-bridge.mp4'] }] };
+  store.add(old);
+  putMedia(dirs.dataDir, old.id, ['story-of-a-bridge.mp4']);
+  const seen = (await json('GET', `/api/posts/${old.id}`)).data;
+  assert.deepEqual(seen.files, [{ name: 'story-of-a-bridge.mp4', type: 'video', size: MP4.length, alt: '', role: 'reel', seconds: 40 }]);
+  assert.deepEqual(seen.parts.map((p) => [p.kind, p.video]), [['reel', 'story-of-a-bridge.mp4'], ['story', 'story-of-a-bridge.mp4']]);
+
+  const before = instagram.calls.length;
+  for (const kind of ['reel', 'story']) {
+    assert.equal((await call('POST', `/api/posts/${old.id}/${kind}/publish`)).status, 202);
+    for (let i = 0; i < 100 && store.get(old.id).parts.find((p) => p.kind === kind).status !== 'published'; i++) await new Promise((r) => setTimeout(r, 10));
+  }
+  const sent = instagram.calls.slice(before).filter((c) => ['reel', 'story'].includes(c.name));
+  assert.deepEqual(sent.map((c) => [c.name, decodeURIComponent(c.args.url.split('/').at(-1))]), [['reel', 'story-of-a-bridge.mp4'], ['story', 'story-of-a-bridge.mp4']]);
+  assert.equal(store.get(old.id).state, 'done');
 });

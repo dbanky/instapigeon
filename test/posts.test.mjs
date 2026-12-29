@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PostError, addFile, checkFileName, checkLocation, editPart, editText, firstFreeDay, isFinished, newPost, schedulePost, view } from '../src/posts.mjs';
+import { PostError, addFile, checkFileName, checkLocation, editPart, editText, firstFreeDay, isFinished, newPost, removeFile, reviseParts, roleByName, roleOf, schedulePost, setRole, videos, view } from '../src/posts.mjs';
 
 const settings = { time: '18:00', reelOffsetHours: 24 };
 const noon = new Date(2026, 11, 22, 12, 0);   // 22 December 2026, 12:00 local
@@ -185,4 +185,180 @@ test('a location is an id with a name for the page; it can be set, changed and r
   assert.equal(post.location, null);
   post.state = 'done';
   assert.throws(() => editText(post, { location: '4242' }), /already published/);
+});
+
+// --- a Reel video and a Story video ---------------------------------------------------------
+
+const seconds = (post, name, value) => { post.files.find((f) => f.name === name).seconds = value; };
+const shape = (post) => post.parts.map((p) => [p.kind, p.files.join('+'), p.enabled]);
+
+test('the role of a video: given with the upload, or by its name; pictures have none', () => {
+  assert.equal(roleByName('story.mp4'), 'story');
+  assert.equal(roleByName('Story-cut_2.MOV'), 'story');
+  assert.equal(roleByName('reel.mp4'), 'reel');
+  assert.equal(roleByName('newyear-story.mp4'), 'reel', 'only the start of the name counts');
+
+  const post = newPost({});
+  assert.equal(addFile(post, 'reel.mp4', 1).role, 'reel');
+  assert.equal(addFile(post, 'story.mp4', 1).role, 'story');
+  assert.equal(addFile(post, '01.jpg', 1).role, undefined);
+  assert.deepEqual([videos(post).reel.name, videos(post).story.name], ['reel.mp4', 'story.mp4']);
+  assert.deepEqual(view(post).files.map((f) => [f.name, f.role]), [['01.jpg', undefined], ['reel.mp4', 'reel'], ['story.mp4', 'story']]);
+
+  const named = newPost({});
+  assert.equal(addFile(named, 'full.mp4', 1).role, 'reel');
+  assert.equal(addFile(named, 'short.mp4', 1, { role: 'story' }).role, 'story', 'the given role wins over the name');
+  assert.equal(addFile(newPost({}), 'story.mp4', 1, { role: 'reel' }).role, 'reel');
+  assert.throws(() => addFile(named, 'x.mp4', 1, { role: 'both' }), /role must be/);
+  assert.throws(() => addFile(named, '01.jpg', 1, { role: 'story' }), /Only a video has a role/);
+});
+
+test('a post holds one video of each role: a second one is refused, or takes the place of the first', () => {
+  const post = newPost({});
+  addFile(post, 'reel.mp4', 1);
+  assert.throws(() => addFile(post, 'other.mp4', 1), /already has a Reel video \(reel\.mp4\).*\?role=story.*\?role=reel&replace=1/);
+  assert.deepEqual(post.files.map((f) => f.name), ['reel.mp4'], 'a refused file is not added');
+  addFile(post, 'story.mp4', 1);
+  assert.throws(() => addFile(post, 'story-b.mp4', 1), /already has a Story video \(story\.mp4\)\. Put it in the place of story\.mp4 with \?role=story&replace=1/);
+  addFile(post, 'story-b.mp4', 1, { replace: true });
+  assert.deepEqual(post.files.map((f) => [f.name, f.role]), [['reel.mp4', 'reel'], ['story-b.mp4', 'story']]);
+  assert.equal(addFile(post, 'reel.mp4', 7).size, 7, 'the same name again is the same file, with its role');
+  assert.equal(post.files.length, 2);
+});
+
+test('a Reel video and a Story video: each part is made of its own video', () => {
+  const post = draft();
+  addFile(post, 'story.mp4', 3000);
+  schedulePost(post, {}, { settings, now: noon });
+  assert.deepEqual(shape(post), [['carousel', '01.jpg+02.jpg+03.jpg', true], ['reel', 'reel.mp4', true], ['story', 'story.mp4', true]]);
+  assert.deepEqual(post.parts.map((p) => p.when), ['2026-12-22T18:00', '2026-12-23T18:00', '2026-12-23T18:00'], 'the times are as with one video');
+  assert.deepEqual(view(post).parts.map((p) => [p.kind, p.files, p.video]), [['carousel', 3, undefined], ['reel', 1, 'reel.mp4'], ['story', 1, 'story.mp4']]);
+});
+
+test('the 60-second rule looks at the video the Story really uses', () => {
+  const post = draft();
+  addFile(post, 'story.mp4', 3000);
+  seconds(post, 'reel.mp4', 66);
+  seconds(post, 'story.mp4', 58);
+  schedulePost(post, {}, { settings, now: noon });
+  assert.deepEqual(shape(post).slice(1), [['reel', 'reel.mp4', true], ['story', 'story.mp4', true]], 'a long Reel with a short Story video: both go out');
+  assert.equal(post.parts[2].note, undefined);
+  editPart(post, 'story', { enabled: false }, noon);
+  editPart(post, 'story', { enabled: true }, noon);
+
+  const long = draft();
+  addFile(long, 'story.mp4', 3000);
+  seconds(long, 'reel.mp4', 30);
+  seconds(long, 'story.mp4', 61);
+  schedulePost(long, {}, { settings, now: noon });
+  assert.deepEqual(shape(long).slice(1), [['reel', 'reel.mp4', true], ['story', 'story.mp4', false]], 'a Story video that is too long is not replaced by the Reel video');
+  assert.match(long.parts[2].note, /longer than 60 seconds/);
+  assert.throws(() => editPart(long, 'story', { enabled: true }, noon), /longer than 60 seconds/);
+  assert.throws(() => schedulePost(long, { story: { enabled: true } }, { settings, now: noon }), /the Story video is longer than 60 seconds/);
+});
+
+test('a Story video alone is a Story and never a Reel', () => {
+  const only = newPost({});
+  addFile(only, 'story.mp4', 1);
+  schedulePost(only, {}, { settings, now: noon });
+  assert.deepEqual(shape(only), [['story', 'story.mp4', true]]);
+  assert.equal(only.parts[0].when, '2026-12-22T18:00');
+
+  const withPictures = draft({ video: false });
+  addFile(withPictures, 'cut.mp4', 1, { role: 'story' });
+  schedulePost(withPictures, {}, { settings, now: noon });
+  assert.deepEqual(shape(withPictures), [['carousel', '01.jpg+02.jpg+03.jpg', true], ['story', 'cut.mp4', true]]);
+  assert.throws(() => editPart(withPictures, 'reel', { enabled: true }, noon), /has no reel/);
+});
+
+test('one video alone is the Reel and the Story, as before; so is a video stored before there were roles', () => {
+  const post = schedulePost(draft(), {}, { settings, now: noon });
+  assert.deepEqual(shape(post).slice(1), [['reel', 'reel.mp4', true], ['story', 'reel.mp4', true]]);
+
+  // What 0.5.1 wrote to posts.json: a video without a role, whatever its name, and parts with their files.
+  const old = { id: 'aaaaaaaaaaaa', title: 'Old', caption: '', location: null, state: 'draft', createdAt: '2026-12-20T10:00:00.000Z', alt: {}, parts: [],
+    files: [{ name: '01.jpg', type: 'image', size: 1, alt: '' }, { name: 'story-of-a-bridge.mp4', type: 'video', size: 1, alt: '', seconds: 40 }] };
+  assert.equal(roleOf(old.files[1]), 'reel');
+  assert.deepEqual(view(old).files[1], { name: 'story-of-a-bridge.mp4', type: 'video', size: 1, alt: '', role: 'reel', seconds: 40 });
+  schedulePost(old, {}, { settings, now: noon });
+  assert.deepEqual(shape(old), [['carousel', '01.jpg', true], ['reel', 'story-of-a-bridge.mp4', true], ['story', 'story-of-a-bridge.mp4', true]]);
+  const before = JSON.stringify(old.parts);
+  reviseParts(old, { settings, now: noon });
+  assert.equal(JSON.stringify(old.parts), before, 'looking at an old post again changes nothing');
+});
+
+test('changing the role: two videos change places; one video becomes the Story only, and back', () => {
+  const post = draft();
+  addFile(post, 'story.mp4', 1);
+  setRole(post, 'story.mp4', 'reel');
+  assert.deepEqual(post.files.filter((f) => f.type === 'video').map((f) => [f.name, f.role]), [['reel.mp4', 'story'], ['story.mp4', 'reel']]);
+  setRole(post, 'story.mp4', 'story');
+  assert.deepEqual([videos(post).reel.name, videos(post).story.name], ['reel.mp4', 'story.mp4']);
+  assert.throws(() => setRole(post, '01.jpg', 'story'), /Only a video/);
+  assert.throws(() => setRole(post, 'nothing.mp4', 'story'), /no such file/);
+  assert.throws(() => setRole(post, 'reel.mp4', 'main'), /role must be/);
+
+  const one = schedulePost(draft(), {}, { settings, now: noon });
+  setRole(one, 'reel.mp4', 'story');
+  reviseParts(one, { settings, now: noon });
+  assert.deepEqual(shape(one), [['carousel', '01.jpg+02.jpg+03.jpg', true], ['story', 'reel.mp4', true]], 'no Reel any more');
+  setRole(one, 'reel.mp4', 'reel');
+  reviseParts(one, { settings, now: noon });
+  assert.deepEqual(one.parts.map((p) => [p.kind, p.when, p.enabled]), [['carousel', '2026-12-22T18:00', true], ['reel', '2026-12-23T18:00', true], ['story', '2026-12-23T18:00', true]]);
+});
+
+test('files that change on a scheduled post: the parts follow and keep their times and switches', () => {
+  const post = draft();
+  seconds(post, 'reel.mp4', 66);
+  schedulePost(post, { reel: { when: '2026-12-27T09:30' } }, { settings, now: noon });
+  assert.deepEqual(shape(post)[2], ['story', 'reel.mp4', false], 'off: the only video is too long');
+
+  seconds(post, addFile(post, 'story.mp4', 1).name, 58);
+  reviseParts(post, { settings, now: noon });
+  assert.deepEqual(shape(post), [['carousel', '01.jpg+02.jpg+03.jpg', true], ['reel', 'reel.mp4', true], ['story', 'story.mp4', true]], 'its own short video switches the Story on');
+  assert.equal(post.parts[2].note, undefined);
+  assert.deepEqual(post.parts.map((p) => p.when), ['2026-12-22T18:00', '2026-12-27T09:30', '2026-12-27T09:30']);
+
+  removeFile(post, 'story.mp4');
+  reviseParts(post, { settings, now: noon });
+  assert.deepEqual(shape(post)[2], ['story', 'reel.mp4', false], 'without it the Story is the long Reel video again, so it is off');
+
+  addFile(post, 'story.mp4', 1);   // 30 seconds this time, and the owner had switched the Story off himself
+  seconds(post, 'story.mp4', 30);
+  reviseParts(post, { settings, now: noon });
+  editPart(post, 'story', { enabled: false }, noon);
+  addFile(post, '04.jpg', 1);
+  reviseParts(post, { settings, now: noon });
+  assert.deepEqual(shape(post), [['carousel', '01.jpg+02.jpg+03.jpg+04.jpg', true], ['reel', 'reel.mp4', true], ['story', 'story.mp4', false]], 'a new picture joins the carousel; his switch stays');
+
+  removeFile(post, 'reel.mp4');
+  reviseParts(post, { settings, now: noon });
+  assert.deepEqual(post.parts.map((p) => p.kind), ['carousel', 'story'], 'the Story video does not become the Reel when the Reel video goes');
+  assert.equal(post.parts[1].files[0], 'story.mp4');
+});
+
+test('a part that appears later is never switched on with a time that is over', () => {
+  const post = schedulePost(draft({ video: false }), {}, { settings, now: noon });   // carousel on the 22nd at 18:00
+  const later = new Date(2026, 11, 24, 12, 0);
+  addFile(post, 'story.mp4', 1);
+  reviseParts(post, { settings, now: later });
+  assert.deepEqual(post.parts.map((p) => [p.kind, p.when, p.enabled]), [['carousel', '2026-12-22T18:00', true], ['story', '2026-12-22T18:00', false]]);
+  assert.match(post.parts[1].note, /time is over/);
+  editPart(post, 'story', { when: '2026-12-25T18:00' }, later);
+  editPart(post, 'story', { enabled: true }, later);
+  assert.equal(post.parts[1].note, undefined);
+});
+
+test('files: the last one of a scheduled post stays; nothing changes once a part is out', () => {
+  const post = newPost({});
+  addFile(post, 'reel.mp4', 1);
+  addFile(post, 'story.mp4', 1);
+  schedulePost(post, {}, { settings, now: noon });
+  removeFile(post, 'reel.mp4');
+  assert.throws(() => removeFile(post, 'story.mp4'), /only file of the post/);
+  assert.throws(() => removeFile(post, 'gone.mp4'), /no such file/);
+  post.parts[0].status = 'published';
+  assert.throws(() => removeFile(post, 'story.mp4'), /Files cannot change/);
+  assert.throws(() => setRole(post, 'story.mp4', 'reel'), /Files cannot change/);
+  assert.throws(() => addFile(post, 'reel.mp4', 1), /Files cannot change/);
 });

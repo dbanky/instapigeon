@@ -7,6 +7,37 @@ Docker Hub and `ghcr.io/dbanky/instapigeon:<version>`.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- **A Story can have its own video.** A post takes two videos: the Reel video, of any length, and
+  a Story video, a different cut of 60 seconds at most. The Reel is made of the first, the Story of
+  the second. A post with one video works as before: that video is the Reel and the Story.
+- Which video is which is its role. A file whose name starts with `story` is the Story video;
+  `?role=story` or `?role=reel` on the upload says it for any name. In the API: `role` on every
+  video in `files`, `video` on the `reel` and `story` parts, `PATCH /api/posts/:id/files/:name`
+  to change the role, `DELETE /api/posts/:id/files/:name` to remove a file, and `?replace=1` on an
+  upload to put a video in the place of the one that has its role.
+- **The page shows each video with what it is posted as.** The post dialog and *New post* show the
+  first frame of every video (it plays, too) with the word *Reel* or *Story*, its length and size.
+  One video alone says that it is posted as both. A video can be replaced, removed, or given the
+  other role in the post dialog, and a Story or Reel video can be added later.
+- A Story video alone is a Story and nothing else: the post gets no Reel. A Story video is never
+  posted as a Reel, also not when the Reel video is removed.
+
+### Changed
+
+- The 60-second limit of a Story looks at the video the Story really shows. A Reel of 66 seconds
+  with a Story video of 58 seconds goes out as both. A Story that was off because the only video
+  was too long is switched on when a short enough Story video is added.
+- A second video with a role that is taken is refused with a message that says what to do. Before,
+  a second video was stored and never posted.
+- Files uploaded to a post that is already scheduled now reach its parts: a picture joins the
+  carousel, a video its part. Each part keeps its time and switch.
+- Posts stored by earlier versions need nothing: their video has no role and stays the Reel video,
+  whatever its name, so it is posted as the Reel and the Story as it was planned.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed

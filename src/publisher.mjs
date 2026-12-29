@@ -103,7 +103,9 @@ export function createPublisher({
       note('Sending the video of the Reel to Instagram');
       containerId = await located(post, part, (locationId) => instagram.reel({ url: urls[0], caption: post.caption, locationId }));
     } else {
-      note('Sending the Story to Instagram');
+      // Which video it is, when the post has a Story video of its own beside the Reel's.
+      const own = post.files.some((f) => f.name === part.files[0] && f.role === 'story') && post.files.some((f) => f.type === 'video' && f.name !== part.files[0]);
+      note(own ? 'Sending the Story to Instagram, with its own video' : 'Sending the Story to Instagram');
       containerId = await instagram.story({ url: urls[0], video: /\.(mp4|mov)$/i.test(part.files[0]) });
     }
     await ready(containerId, part.kind);

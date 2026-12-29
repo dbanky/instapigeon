@@ -100,14 +100,25 @@ Pull the new image and recreate the container. Settings, plan and history live i
 
 ## Using it
 
-**Add a post.** *New post* → title (only for you), pictures and/or one video, caption, optionally the
+**Add a post.** *New post* → title (only for you), pictures and/or videos, caption, optionally the
 first day. JPEG pictures become the carousel in name order (`01.jpg`, `02.jpg`, …; one picture is
 posted as a single photo). A video becomes the Reel and, at the same time, the Story. Without a date the
 post takes the next free day at your usual time, and the Reel follows two hours later — both are
 settings.
 
+**A Story with its own video.** Choose two videos, and one is the Reel and the other the Story: a
+full Reel of any length, and a shorter cut (60 seconds at most) for the Story. The dialog shows the
+first frame of each with the word *Reel* or *Story*, its length, and a field to change which is
+which. A file whose name starts with `story` is taken as the Story video; scripts can also say it
+with the upload (`?role=story`, see [docs/api.md](docs/api.md)).
+
+- One video: it is the Reel and the Story, as always.
+- Two videos: the Reel video is the Reel, the Story video is the Story.
+- A Story video alone: a Story and no Reel. A Story video is never posted as a Reel.
+
 **Change it.** Click any entry on the calendar. Every part has its own switch, date and time, and a
-*Post now* button.
+*Post now* button. Each video is shown with what it is posted as, and can be replaced, removed, or
+given the other role, until the first part of the post is published.
 
 **Location.** A post can be tagged with a place, **through the API only**: send `location` (the
 id Instagram knows the place by, and a name for the page) when the post is created or with a later
@@ -128,7 +139,9 @@ is switched off.
 
 **Rules the service follows**
 
-- A Story is switched off for videos longer than 60 seconds, because Instagram refuses them.
+- A Story is switched off when its video is longer than 60 seconds, because Instagram refuses
+  them. That is the Story video if the post has one, otherwise the Reel video: a long Reel with a
+  short Story video goes out as both.
 - A location that Instagram does not accept never stops a post: it goes out without the location,
   and the post says so.
 - A part that fails is **not retried by itself**: it turns red with Instagram's reason, and stays
@@ -204,7 +217,8 @@ export SCHEDULER_URL=http://nas.local:8787 SCHEDULER_TOKEN=…   # apiToken from
 | | |
 | --- | --- |
 | `POST /api/posts` | create a post (`title`, `caption`, `alt`, `location`) |
-| `PUT /api/posts/:id/files/:name` | upload one picture or video (the file is the request body) |
+| `PUT /api/posts/:id/files/:name` | upload one picture or video (the file is the request body); `?role=story` makes a video the Story video |
+| `PATCH` · `DELETE /api/posts/:id/files/:name` | change what a video is (`role`), remove a file |
 | `POST /api/posts/:id/schedule` | put it on the calendar (`date`, or a time per part) |
 | `PATCH /api/posts/:id` | change text, location, times, switches |
 | `GET /api/locations?q=…` | find the id of a place by its name |

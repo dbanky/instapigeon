@@ -21,14 +21,18 @@ passwords) or 502 (Instagram refused a search). Times are local wall-clock times
   "location": { "id": "110774245616525", "name": "Old Lighthouse" },
   "state": "scheduled",
   "files": [{ "name": "01.jpg", "type": "image", "size": 412345, "alt": "…" },
-            { "name": "reel.mp4", "type": "video", "size": 28123456, "alt": "", "seconds": 55.5 }],
+            { "name": "reel.mp4", "type": "video", "size": 28123456, "alt": "", "role": "reel", "seconds": 66.2 },
+            { "name": "story.mp4", "type": "video", "size": 21098765, "alt": "", "role": "story", "seconds": 58 }],
   "parts": [
     { "kind": "carousel", "enabled": true, "when": "2027-01-15T18:00", "status": "scheduled", "files": 8 },
-    { "kind": "reel",     "enabled": true, "when": "2027-01-16T18:00", "status": "scheduled", "files": 1 },
-    { "kind": "story",    "enabled": true, "when": "2027-01-16T18:00", "status": "scheduled", "files": 1 }
+    { "kind": "reel",     "enabled": true, "when": "2027-01-16T18:00", "status": "scheduled", "files": 1, "video": "reel.mp4" },
+    { "kind": "story",    "enabled": true, "when": "2027-01-16T18:00", "status": "scheduled", "files": 1, "video": "story.mp4" }
   ]
 }
 ```
+
+A video has a `role`, `reel` or `story` (see [the Reel video and the Story video](#the-reel-video-and-the-story-video)).
+A `reel` or `story` part names the `video` it is made of.
 
 `state` is `draft` (being uploaded), `scheduled`, or `done` (in the history; `files` is then empty).
 A part's `status` is `scheduled`, `publishing`, `published` (with `publishedAt` and `link`) or
@@ -56,6 +60,7 @@ only the `id`; a bare id (`"location": "110774245616525"`) works too.
 
 The request body is the file itself. Names: letters, digits, `.`, `_`, `-`, ending in `.jpg`,
 `.jpeg`, `.mp4` or `.mov`. Pictures are ordered by name. Uploading a name again replaces the file.
+The answer is the file as it appears in the post's `files`.
 
 ```sh
 curl -H "Authorization: Bearer $SCHEDULER_TOKEN" -X PUT --data-binary @01.jpg \
@@ -63,6 +68,58 @@ curl -H "Authorization: Bearer $SCHEDULER_TOKEN" -X PUT --data-binary @01.jpg \
 ```
 
 `GET` on the same address returns the file (until the post is published).
+
+#### The Reel video and the Story video
+
+A post takes up to two videos: the **Reel video** and the **Story video**, for a Story that is a
+different cut from the Reel (Instagram takes Stories of 60 seconds at most, Reels may be longer).
+Which one a video is, is its `role`:
+
+- **By its name**: a file whose name starts with `story` (`story.mp4`, `Story-cut.mov`) is the Story
+  video. Every other video is the Reel video.
+- **Said with the upload**: `?role=story` or `?role=reel`. This wins over the name.
+
+```sh
+curl -H "Authorization: Bearer $SCHEDULER_TOKEN" -X PUT --data-binary @reel.mp4  "$SCHEDULER_URL/api/posts/$id/files/reel.mp4"
+curl -H "Authorization: Bearer $SCHEDULER_TOKEN" -X PUT --data-binary @story.mp4 "$SCHEDULER_URL/api/posts/$id/files/story.mp4"
+# or, with any names:
+curl … -X PUT --data-binary @cut-58s.mp4 "$SCHEDULER_URL/api/posts/$id/files/cut-58s.mp4?role=story"
+```
+
+What is published:
+
+| The post has | Reel | Story |
+| --- | --- | --- |
+| a Reel video only | the Reel video | the Reel video (as before 0.6.0) |
+| a Reel video and a Story video | the Reel video | the Story video |
+| a Story video only | none: the post has no `reel` part | the Story video |
+
+A Story video is never published as a Reel, also not when the Reel video is missing or removed.
+
+A post holds one video of each role. A second video with a role that is taken is refused with 400
+and the name of the video that has it. `?replace=1` together with `?role=…` (or with a name that
+gives the role) puts the new video in the place of that one; the old file is deleted.
+
+### `PATCH /api/posts/:id/files/:name` → the post
+
+```json
+{ "role": "story" }
+```
+
+Changes what a video is. If the post has another video with that role, the two change places. A
+single Reel video that becomes the Story video is a Story only, and the post loses its Reel.
+
+### `DELETE /api/posts/:id/files/:name` → the post
+
+Removes one file from the post and from the service. The last file of a scheduled post cannot be
+removed; delete the post instead.
+
+Files can be uploaded, removed and given another role until the first part of the post is
+published. On a post that is already scheduled the parts follow: each keeps its time and switch, a
+part whose video is gone goes, and a part that is new (a Story video added to a post of pictures)
+gets the time of the part it belongs to. A Story that was off because its video was too long is
+switched on when a short enough Story video arrives. A part is never switched on with a time that
+is already over.
 
 ### `POST /api/posts/:id/schedule` → the post
 
@@ -81,9 +138,12 @@ starts on that day.
   "reel":     { "when": "2027-01-17T09:30" },
   "story":    { "enabled": false } }
 ```
-sets parts one by one. Pictures make the `carousel`; a video makes `reel` and `story`. A post without
-a video gets a picture Story only with `"story": { "enabled": true }`. The Story is off by default
-when the video is longer than 60 seconds.
+sets parts one by one. Pictures make the `carousel`; the Reel video makes `reel`; the Story video,
+or without one the Reel video, makes `story`. A post without a video gets a picture Story only with
+`"story": { "enabled": true }`. The Story is off by default when the video it would show is longer
+than 60 seconds: that is the Story video if there is one, otherwise the Reel video. A Reel of 66
+seconds with a Story video of 58 seconds goes out as both. A Story video without a Reel video, with
+pictures, is posted at the carousel's time.
 
 ### `PATCH /api/posts/:id` → the post
 
